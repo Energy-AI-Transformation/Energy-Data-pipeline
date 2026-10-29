@@ -144,7 +144,7 @@ NAS 예보 누락은 collect_forecast로 확인한다. 사용자가 수집을 �
 # 대화마다 이 안내문을 받는다 — 무엇이 있는지 알고, 일반 질문은 스스로 답하고,
 # 목록·기간 같은 질문은 바로 조회하게 하는 것이 목적이다. 너무 빡빡하게 쓰지 말 것.
 LEGACY_INSTRUCTIONS = """\
-이 서버는 한국 에너지 연구 데이터(발전량·SMP·수요·기상·유가·송배전망)를 `research` 스키마에서
+이 서버는 한국 에너지 연구 데이터(GIS·기상·전력데이터[발전량·SMP·수요]·열수요·기타[유가])를 `research` 스키마에서
 읽기 전용으로 조회한다.
 
 ## 이렇게 일해라
@@ -165,21 +165,22 @@ LEGACY_INSTRUCTIONS = """\
 ## 데이터 지도 (뷰 이름과 내용만 — 기간은 describe_data 가 DB 에서 실측해 준다)
 | 분야 | 뷰 | 내용 |
 | --- | --- | --- |
-| 발전 | plants | 발전소 마스터 142기. fuel_type=solar·coal·combined·wind·fuel_cell·hydro·biomass (thermal 은 2026-10 에 coal/combined/biomass 로 쪼개 없어졌다). operator=nambu·namdong·jungbu·dongseo·seobu·nongeochon |
-| 발전 | generation | 시간별 발전량(kWh), 발전소별. 품질 불량 구간은 이미 빠져 있다 |
-| 가격 | smp_hourly | 하루전시장 시간별 SMP (region: land·jeju, 제주 분리 전은 unified) |
-| 가격 | smp_realtime_jeju | 제주 실시간 15분 SMP |
-| 가격 | smp_weighted_avg | SMP 가중평균 일·월·연 |
-| 수요 | demand_5min | 전국 수요·공급 5분 (MW) |
-| 수요 | gen_mix_5min | 발전원별 발전 5분 (MW) |
-| 수요 | jeju_supply_demand | 제주 수요·공급 5분 |
-| 수요 | jeju_demand_hourly, jeju_generation_mix | 제주 시간별 수요, 연료원별 거래량 |
-| 수요 | heat_demand, heat_demand_location | 지역난방 열수요(지사별, 종료된 자료) |
+| GIS | substations, power_lines, kepco_grid | 변전소·송전선(OSM), 한전 접속 여유용량 |
+| GIS | (뷰 없음) | 토지피복도·주소 좌표 변환·고도·행정경계는 조회할 수 없다. describe_data("gis") 로 소개만 한다 |
 | 기상 | weather_asos | ASOS 시간별 관측 |
 | 기상 | aws_obs_daily | AWS·ASOS 일자료 |
 | 기상 | forecast() 함수 | 기상청 동네예보 (NAS, 시각 UTC) |
-| 유가 | oil_hourly | 브렌트·WTI 시간 캔들 (현물 아님) |
-| 송배전망 | substations, power_lines, kepco_grid | 변전소·송전선(OSM), 한전 접속 여유용량 |
+| 전력데이터 | plants | 발전소 마스터 142기. fuel_type=solar·coal·combined·wind·fuel_cell·hydro·biomass (thermal 은 2026-10 에 coal/combined/biomass 로 쪼개 없어졌다). operator=nambu·namdong·jungbu·dongseo·seobu·nongeochon |
+| 전력데이터 | generation | 시간별 발전량(kWh), 발전소별. 품질 불량 구간은 이미 빠져 있다 |
+| 전력데이터 | smp_hourly | 하루전시장 시간별 SMP (region: land·jeju, 제주 분리 전은 unified) |
+| 전력데이터 | smp_realtime_jeju | 제주 실시간 15분 SMP |
+| 전력데이터 | smp_weighted_avg | SMP 가중평균 일·월·연 |
+| 전력데이터 | demand_5min | 전국 수요·공급 5분 (MW) |
+| 전력데이터 | gen_mix_5min | 발전원별 발전 5분 (MW) |
+| 전력데이터 | jeju_supply_demand | 제주 수요·공급 5분 |
+| 전력데이터 | jeju_demand_hourly, jeju_generation_mix | 제주 시간별 수요, 연료원별 거래량 |
+| 열수요 | heat_demand, heat_demand_location | 지역난방 열수요(지사별, 종료된 자료) |
+| 기타 | oil_hourly | 브렌트·WTI 시간 캔들 (현물 아님) |
 
 시각은 한국 시간(KST) 구간 시작이다. 예보만 UTC다. 자세한 규칙은 run_sql 도구 설명을 따른다.
 """
@@ -586,16 +587,17 @@ DOCS_DIR_ENV = "ENERGY_MCP_DOCS_DIR"  # docs/gitbook 을 읽기전용으로 마�
 # 주제 → (설명 문서, 실제 기간을 DB 에서 재 볼 뷰). 문서가 단일 출처라 따로 요약본을 두지 않는다.
 DATA_TOPICS: dict[str, tuple[str, tuple[str, ...]]] = {
     "overview": ("04-data-catalog.md", ()),
-    "generation": ("catalog/generation.md", ("generation",)),
-    "smp": ("catalog/smp.md", ("smp_hourly", "smp_realtime_jeju", "smp_weighted_avg")),
+    "gis": ("catalog/gis.md", ()),
     "weather": ("catalog/weather.md", ("weather_asos", "aws_obs_daily")),
     "forecast": ("catalog/forecast.md", ()),
     "forecast-collect": ("catalog/forecast-collect.md", ()),
+    "generation": ("catalog/generation.md", ("generation",)),
+    "smp": ("catalog/smp.md", ("smp_hourly", "smp_realtime_jeju", "smp_weighted_avg")),
     "demand": ("catalog/demand.md", (
         "demand_5min", "gen_mix_5min", "jeju_supply_demand", "jeju_demand_hourly",
-        "jeju_generation_mix", "heat_demand")),
+        "jeju_generation_mix")),
+    "heat-demand": ("catalog/heat-demand.md", ("heat_demand",)),
     "oil": ("catalog/oil.md", ("oil_hourly",)),
-    "grid": ("catalog/grid.md", ()),
 }
 # 뷰 → (시간 컬럼, 구분 컬럼). 여기 없는 뷰(plants·송배전망 등)는 기간이 없는 마스터/정적 자료다.
 RANGE_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -653,7 +655,8 @@ def describe_data(topic: str = "") -> dict[str, Any]:
     사용자가 "어떤 데이터가 있어?", "이 데이터가 뭐야?", 컬럼 뜻·단위·주의점·기간을
     물으면 SQL 을 쓰기 전에 이 도구를 먼저 호출하라. topic 을 비우면 전체 소개 문서와
     모든 뷰의 기간을, 아래 주제 이름이나 뷰 이름을 주면 그 설명 문서 전문과 해당 뷰의
-    기간을 준다. 주제: overview·generation·smp·weather·forecast·forecast-collect·demand·oil·grid.
+    기간을 준다. 주제: overview·gis·weather·forecast·forecast-collect·generation·smp·demand·heat-demand·oil.
+    gis 는 조회할 수 없는 소개용 자료(토지피복도 등)를 포함하니 조회 가능 여부를 문서대로 구분해 답하라.
     문서의 기간 서술이 live_ranges 와 다르면 live_ranges 를 따르라. 문서에 없는 내용은 지어내지 마라.
     """
     key = (topic or "overview").strip().lower().replace("_", "-")

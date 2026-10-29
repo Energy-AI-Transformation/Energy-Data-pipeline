@@ -605,10 +605,20 @@ def test_describe_data_serves_the_catalog_page_and_live_ranges(monkeypatch):
 
     result = server.describe_data("heat_demand")  # 뷰 이름으로 물어도 주제로 연결된다
 
-    assert result["topic"] == "demand"
+    assert result["topic"] == "heat-demand"
     assert "열수요" in result["document"]
     assert "{%" not in result["document"]  # GitBook 전용 지시문은 걷어낸다
     assert result["live_ranges"]["heat_demand"] == [{"first": "A", "last": "B"}]
+
+
+def test_describe_data_gis_page_says_which_sources_cannot_be_queried(monkeypatch):
+    monkeypatch.setenv(server.DOCS_DIR_ENV, DOCS)
+
+    result = server.describe_data("gis")
+
+    assert result["topic"] == "gis"
+    assert "조회할 수 없" in result["document"] and "토지피복도" in result["document"]
+    assert result["live_ranges"] == {}  # 정적 자료라 기간 실측 대상이 없다
 
 
 def test_describe_data_overview_covers_every_ranged_view_and_unknown_topic_lists_topics(monkeypatch):
