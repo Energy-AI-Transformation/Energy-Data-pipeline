@@ -1,32 +1,12 @@
 # 데이터 카탈로그 · 스키마 사전
 
-어떤 데이터가 있는지, 기간과 단위가 무엇인지, 컬럼이 무슨 뜻인지 정리한 안내입니다. 데이터는 **GIS, 기상, 전력데이터, 열수요, 기타** 다섯 분류로 묶었습니다. 아래 카드에서 필요한 데이터를 고르면 자세한 페이지로 넘어갑니다.
+어떤 데이터가 있는지, 기간과 단위가 무엇인지, 컬럼이 무슨 뜻인지 정리한 안내입니다. 데이터는 **GIS, 기상, 전력데이터, 열수요, 기타** 다섯 분류로 묶었습니다. 아래 카드에서 분류를 고르면 그 안의 세부 페이지로 넘어갑니다.
 
 {% hint style="info" %}
 기준일은 **2026-10-20**입니다. 데이터는 계속 쌓이므로 기간의 끝은 이후에 늘어납니다. 가장 최신 시점이 궁금하면 LibreChat에 "발전량 데이터가 언제까지 있어?"처럼 물어보세요.
 {% endhint %}
 
-## 분류별 데이터
-
-### 1. GIS
-
-<table data-view="cards"><thead><tr><th></th><th></th><th data-hidden data-card-target data-type="content-ref"></th></tr></thead><tbody><tr><td><strong>GIS · 공간 자료</strong></td><td>변전소·송전선로·한전 접속 여유용량(조회 가능), 토지피복도·주소 좌표 변환·고도(소개용)</td><td><a href="https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/gis">https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/gis</a></td></tr></tbody></table>
-
-### 2. 기상
-
-<table data-view="cards"><thead><tr><th></th><th></th><th data-hidden data-card-target data-type="content-ref"></th></tr></thead><tbody><tr><td><strong>기상 관측</strong></td><td>실제로 관측된 날씨 (시간별·일별)</td><td><a href="https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/weather">https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/weather</a></td></tr><tr><td><strong>기상 예보</strong></td><td>기상청 동네예보 (시각이 UTC)</td><td><a href="https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/forecast">https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/forecast</a></td></tr></tbody></table>
-
-### 3. 전력데이터
-
-<table data-view="cards"><thead><tr><th></th><th></th><th data-hidden data-card-target data-type="content-ref"></th></tr></thead><tbody><tr><td><strong>발전소와 발전량</strong></td><td>태양광·석탄·LNG복합·풍력 등 발전소 142기와 시간별 발전량</td><td><a href="https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/generation">https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/generation</a></td></tr><tr><td><strong>SMP 가격</strong></td><td>전력 도매가격 (시간별·15분·평균)</td><td><a href="https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/smp">https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/smp</a></td></tr><tr><td><strong>전력수요와 수급</strong></td><td>전국·제주 전력 수요, 발전원별 발전</td><td><a href="https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/demand">https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/demand</a></td></tr></tbody></table>
-
-### 4. 열수요
-
-<table data-view="cards"><thead><tr><th></th><th></th><th data-hidden data-card-target data-type="content-ref"></th></tr></thead><tbody><tr><td><strong>지역난방 열수요</strong></td><td>19개 지사의 시간별 열수요와 기상 (2021년부터 2023년까지)</td><td><a href="https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/heat-demand">https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/heat-demand</a></td></tr></tbody></table>
-
-### 5. 기타
-
-<table data-view="cards"><thead><tr><th></th><th></th><th data-hidden data-card-target data-type="content-ref"></th></tr></thead><tbody><tr><td><strong>국제유가</strong></td><td>브렌트·WTI 시간별 시세</td><td><a href="https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/oil">https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/oil</a></td></tr></tbody></table>
+<table data-view="cards"><thead><tr><th></th><th></th><th data-hidden data-card-target data-type="content-ref"></th></tr></thead><tbody><tr><td><strong>1. GIS</strong></td><td>변전소·송전선로(조회 가능), 토지피복도·주소 좌표 변환·고도 등(소개용)</td><td><a href="https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/gis">https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/gis</a></td></tr><tr><td><strong>2. 기상</strong></td><td>기상 관측, 기상청 동네예보, 예보 수집 요청</td><td><a href="https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/weather-index">https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/weather-index</a></td></tr><tr><td><strong>3. 전력데이터</strong></td><td>발전소와 시간별 발전량, SMP 가격, 전국·제주 전력수요와 수급</td><td><a href="https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/power-index">https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/power-index</a></td></tr><tr><td><strong>4. 열수요</strong></td><td>19개 지사의 시간별 지역난방 열수요와 기상</td><td><a href="https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/heat-index">https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/heat-index</a></td></tr><tr><td><strong>5. 기타</strong></td><td>국제유가 (브렌트·WTI 시간별 시세)</td><td><a href="https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/etc-index">https://eax-1.gitbook.io/energy-research-data/data/04-data-catalog/etc-index</a></td></tr></tbody></table>
 
 ***
 
@@ -35,7 +15,7 @@
 | 분류    | 데이터               | 영문 이름                         | 기간                                | 갱신             |
 | ----- | ----------------- | ----------------------------- | --------------------------------- | -------------- |
 | GIS   | 변전소 · 송전선로        | `substations` · `power_lines` | 정적                                | 갱신 없음          |
-| GIS   | 한전 배전망 접속 여유용량    | `kepco_grid`                  | 2026-03 스냅샷                       | 갱신 없음          |
+| GIS   | 한전 배전망 접속 여유용량    | 공개 제한                         | -                                 | -              |
 | GIS   | 토지피복도 · 고도 · 행정경계 등 | 소개용 (조회 불가)                   | -                                 | -              |
 | 기상    | ASOS 시간별 관측       | `weather_asos`                | 2019-01 \~ 어제                     | 매일             |
 | 기상    | AWS·ASOS 일자료      | `aws_obs_daily`               | 2015-01 \~ 2026-06                | 갱신 없음          |

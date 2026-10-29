@@ -147,6 +147,10 @@ CATALOG_PAGES = {
     "heat-demand.md",
     "oil.md",
     "gis.md",
+    "weather-index.md",
+    "power-index.md",
+    "heat-index.md",
+    "etc-index.md",
 }
 
 
@@ -163,8 +167,8 @@ def test_final_page_tree() -> None:
 
 def test_catalog_hub_groups_pages_into_five_categories_with_live_card_links() -> None:
     hub = read("04-data-catalog.md")
-    heads = re.findall(r"^### (\d)\. (.+)$", hub, re.M)
-    assert heads == [("1", "GIS"), ("2", "기상"), ("3", "전력데이터"), ("4", "열수요"), ("5", "기타")]
+    cards = re.findall(r"<strong>(\d)\. ([^<]+)</strong>", hub)
+    assert cards == [("1", "GIS"), ("2", "기상"), ("3", "전력데이터"), ("4", "열수요"), ("5", "기타")]
     # 카드 링크는 공개 주소라 파일 링크 검사에 안 걸린다 — 슬러그가 실제 페이지인지 직접 본다.
     slugs = set(re.findall(r"energy-research-data/data/04-data-catalog/([\w-]+)", hub))
     assert slugs
@@ -173,6 +177,31 @@ def test_catalog_hub_groups_pages_into_five_categories_with_live_card_links() ->
     # 비조회 자료를 소개만 하는 페이지는 그 사실을 분명히 적어야 GPT 가 SQL 을 지어내지 않는다.
     gis = read("catalog/gis.md")
     assert "조회할 수 없" in gis and "토지피복도" in gis
+
+
+def test_summary_nests_catalog_pages_under_five_categories() -> None:
+    lines = [line for line in read("SUMMARY.md").splitlines() if "catalog" in line]
+    tree = [(len(line) - len(line.lstrip()), re.search(r"\(([^)]+)\)", line).group(1)) for line in lines]
+    assert tree == [
+        (0, "04-data-catalog.md"),
+        (2, "catalog/gis.md"),
+        (2, "catalog/weather-index.md"),
+        (4, "catalog/weather.md"), (4, "catalog/forecast.md"), (4, "data/04-data-catalog/forecast-collect.md"),
+        (2, "catalog/power-index.md"),
+        (4, "catalog/generation.md"), (4, "catalog/smp.md"), (4, "catalog/demand.md"),
+        (2, "catalog/heat-index.md"),
+        (4, "catalog/heat-demand.md"),
+        (2, "catalog/etc-index.md"),
+        (4, "catalog/oil.md"),
+    ]
+
+
+def test_non_public_grid_capacity_data_is_not_described() -> None:
+    # 한전 배전망 접속 여유용량은 공개 자료가 아니다. 공개 문서에는 '공개 제한'이라는 사실만 적는다.
+    combined = "\n".join(page.read_text(encoding="utf-8") for page in _pages())
+    for leaked in ("kepco", "subst_cd", "dl_nm", "g_dl_capa", "3,611,724", "분산전원 연계"):
+        assert leaked not in combined, leaked
+    assert "공개가 제한" in read("catalog/gis.md")
 
 
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
