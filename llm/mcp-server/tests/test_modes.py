@@ -628,6 +628,7 @@ def test_describe_data_overview_covers_every_ranged_view_and_unknown_topic_lists
     assert set(server.describe_data()["live_ranges"]) == set(server.RANGE_SPECS)
     bad = server.describe_data("없는주제")
     assert "error" in bad and "smp" in bad["topics"]
+    assert list(bad["categories"]) == ["GIS", "기상", "전력데이터", "열수요", "기타"]
 
 
 def test_every_topic_points_at_an_existing_catalog_page():
@@ -635,6 +636,32 @@ def test_every_topic_points_at_an_existing_catalog_page():
     for doc, views in server.DATA_TOPICS.values():
         assert os.path.exists(os.path.join(DOCS, doc)), doc
         assert set(views) <= set(server.RANGE_SPECS)
+
+
+def test_categories_mirror_the_catalog_tree_and_each_category_page_links_its_children():
+    import os
+    assert list(server.CATALOG_TREE) == ["GIS", "기상", "전력데이터", "열수요", "기타"]
+    for doc, subtopics in server.DATA_CATEGORIES.values():
+        text = (__import__("pathlib").Path(DOCS) / doc).read_text(encoding="utf-8")
+        for sub in subtopics:
+            assert sub in server.DATA_TOPICS
+            # 분류 페이지가 세부 페이지를 실제로 가리켜야 문서 계층과 도구 계층이 어긋나지 않는다
+            assert os.path.basename(server.DATA_TOPICS[sub][0]) in text, (doc, sub)
+
+
+def test_describe_data_category_returns_intro_subtopics_and_all_their_ranges(monkeypatch):
+    monkeypatch.setenv(server.DOCS_DIR_ENV, DOCS)
+    monkeypatch.setattr(server, "_view_range", lambda view: [{"first": "A", "last": "B"}])
+
+    result = server.describe_data("기상")
+
+    assert result["topic"] == "기상"
+    assert result["document"].startswith("# 2. 기상")
+    assert result["subtopics"] == ["weather", "forecast", "forecast-collect"]
+    assert set(result["live_ranges"]) == {"weather_asos", "aws_obs_daily"}
+    assert result["categories"]["전력데이터"] == ["generation", "smp", "demand"]
+    assert server.describe_data("GIS")["topic"] == "gis"  # 대소문자를 가리지 않는다
+    assert "subtopics" not in server.describe_data("oil")  # 세부 주제에는 하위 목록이 없다
 
 
 def test_view_range_caches_success_and_does_not_cache_failure(monkeypatch):

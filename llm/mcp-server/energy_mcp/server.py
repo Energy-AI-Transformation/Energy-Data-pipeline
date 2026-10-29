@@ -152,6 +152,8 @@ LEGACY_INSTRUCTIONS = """\
 - "어떤 데이터가 있어?", "이 데이터가 뭐야?", 컬럼 뜻, 단위, 주의점, 기간 같은 **데이터 자체에 대한
   질문**은 SQL 을 쓰기 전에 describe_data 를 먼저 호출하고, 돌려준 설명서와 live_ranges(DB 실측 기간)로 답한다.
   설명서에 없는 내용은 지어내지 말고 없다고 말한다. 이런 호출은 되묻거나 허락받지 말고 바로 한다.
+  데이터는 분류(GIS·기상·전력데이터·열수요·기타) 아래 세부 주제가 들어 있는 계층이다. 큰 질문은
+  분류 이름으로 먼저 보고, 컬럼·단위가 필요하면 세부 주제로 내려간다.
 - 조회·집계·다운로드는 run_sql 로 SQL 을 직접 작성해 실행한다. 컬럼이 궁금하면
   `SELECT * FROM research.<뷰> LIMIT 3` 로 확인한다. 결과는 표로 보여주고, 사용한 SQL 과
   download_url(CSV 링크)을 함께 안내한다.
@@ -599,6 +601,15 @@ DATA_TOPICS: dict[str, tuple[str, tuple[str, ...]]] = {
     "heat-demand": ("catalog/heat-demand.md", ("heat_demand",)),
     "oil": ("catalog/oil.md", ("oil_hourly",)),
 }
+# 분류 → (분류 소개 문서, 세부 주제). 카탈로그 목차(SUMMARY.md)의 계층과 같다. GIS 는 세부 페이지 없이 gis 주제 하나다.
+DATA_CATEGORIES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "기상": ("catalog/weather-index.md", ("weather", "forecast", "forecast-collect")),
+    "전력데이터": ("catalog/power-index.md", ("generation", "smp", "demand")),
+    "열수요": ("catalog/heat-index.md", ("heat-demand",)),
+    "기타": ("catalog/etc-index.md", ("oil",)),
+}
+CATALOG_TREE: dict[str, list[str]] = {
+    "GIS": ["gis"], **{name: list(subtopics) for name, (_, subtopics) in DATA_CATEGORIES.items()}}
 # 뷰 → (시간 컬럼, 구분 컬럼). 여기 없는 뷰(plants·송배전망 등)는 기간이 없는 마스터/정적 자료다.
 RANGE_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
     "generation": ("timestamp", ()),
@@ -653,28 +664,42 @@ def describe_data(topic: str = "") -> dict[str, Any]:
     """데이터 설명서와 DB 에서 실측한 기간(live_ranges)을 돌려준다.
 
     사용자가 "어떤 데이터가 있어?", "이 데이터가 뭐야?", 컬럼 뜻·단위·주의점·기간을
-    물으면 SQL 을 쓰기 전에 이 도구를 먼저 호출하라. topic 을 비우면 전체 소개 문서와
-    모든 뷰의 기간을, 아래 주제 이름이나 뷰 이름을 주면 그 설명 문서 전문과 해당 뷰의
-    기간을 준다. 주제: overview·gis·weather·forecast·forecast-collect·generation·smp·demand·heat-demand·oil.
+    물으면 SQL 을 쓰기 전에 이 도구를 먼저 호출하라. 카탈로그는 분류 아래에 세부 주제가
+    들어 있는 계층이고, 전체 구조는 결과의 categories 에 있다.
+    - topic 을 비우면 전체 소개와 모든 뷰의 기간을 준다.
+    - 분류 이름(GIS·기상·전력데이터·열수요·기타)을 주면 그 분류의 소개와 세부 주제 목록(subtopics),
+      세부 주제 전체의 기간을 준다. 분류만 물었으면 소개로 답하고, 컬럼·단위가 필요하면
+      세부 주제를 이어서 불러라.
+    - 세부 주제(gis·weather·forecast·forecast-collect·generation·smp·demand·heat-demand·oil)나
+      뷰 이름을 주면 그 설명 문서 전문과 해당 뷰의 기간을 준다.
     gis 는 조회할 수 없는 소개용 자료(토지피복도 등)를 포함하니 조회 가능 여부를 문서대로 구분해 답하라.
     문서의 기간 서술이 live_ranges 와 다르면 live_ranges 를 따르라. 문서에 없는 내용은 지어내지 마라.
     """
     key = (topic or "overview").strip().lower().replace("_", "-")
-    if key not in DATA_TOPICS:  # 뷰 이름(smp_hourly 등)으로 물어도 그 주제로 보낸다
+    if key not in DATA_TOPICS and key not in DATA_CATEGORIES:  # 뷰 이름(smp_hourly 등)으로 물어도 그 주제로 보낸다
         key = next((t for t, (_, views) in DATA_TOPICS.items()
                     if key.replace("-", "_") in views), key)
-    if key not in DATA_TOPICS:
-        return {"error": f"알 수 없는 주제: {topic!r}", "topics": sorted(DATA_TOPICS)}
-    doc, views = DATA_TOPICS[key]
-    if key == "overview":
-        views = tuple(RANGE_SPECS)
+    subtopics: tuple[str, ...] = ()
+    if key in DATA_CATEGORIES:  # 분류: 소개 문서 + 세부 주제 목록, 기간은 세부 주제 것을 모두
+        doc, subtopics = DATA_CATEGORIES[key]
+        views = tuple(view for sub in subtopics for view in DATA_TOPICS[sub][1])
+    elif key in DATA_TOPICS:
+        doc, views = DATA_TOPICS[key]
+        if key == "overview":
+            views = tuple(RANGE_SPECS)
+    else:
+        return {"error": f"알 수 없는 주제: {topic!r}", "topics": sorted(DATA_TOPICS),
+                "categories": CATALOG_TREE}
     text = _read_doc(doc)
-    return {
+    result: dict[str, Any] = {
         "topic": key,
         "document": text if text is not None else "설명 문서를 읽지 못했다(서버 설정 확인 필요).",
         "live_ranges": {view: _view_range(view) for view in views},
-        "other_topics": sorted(DATA_TOPICS),
+        "categories": CATALOG_TREE,
     }
+    if subtopics:
+        result["subtopics"] = list(subtopics)
+    return result
 
 
 @workflow_mcp.tool()
