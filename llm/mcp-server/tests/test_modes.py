@@ -657,6 +657,9 @@ def test_describe_data_category_returns_intro_subtopics_and_all_their_ranges(mon
 
     assert result["topic"] == "기상"
     assert result["document"].startswith("# 2. 기상")
+    # 분류만 물어도 목록이 아니라 내용이 있어야 한다: 뷰 이름·기간·핵심 주의점
+    assert "research.weather_asos" in result["document"] and "UTC" in result["document"]
+    assert "2019-01-01" in result["document"]
     assert result["subtopics"] == ["weather", "forecast", "forecast-collect"]
     assert set(result["live_ranges"]) == {"weather_asos", "aws_obs_daily"}
     assert result["categories"]["전력데이터"] == ["generation", "smp", "demand"]

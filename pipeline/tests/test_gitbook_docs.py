@@ -196,6 +196,17 @@ def test_summary_nests_catalog_pages_under_five_categories() -> None:
     ]
 
 
+def test_category_pages_summarize_their_children_instead_of_only_listing_them() -> None:
+    pages = {p.name: p.read_text(encoding="utf-8") for p in (DOCS / "catalog").glob("*.md")}
+    detail = "\n".join(t for n, t in pages.items() if not n.endswith("-index.md"))
+    for name in ("weather-index.md", "power-index.md", "heat-index.md", "etc-index.md"):
+        text = pages[name]
+        assert "## 한눈에" in text and "## 세부 페이지" in text, name
+        # 요약이 세부 페이지에 없는 뷰 이름을 지어내면 사람도 GPT 도 없는 테이블을 찾는다.
+        for view in re.findall(r"research\.(\w+)", text):
+            assert f"research.{view}" in detail, (name, view)
+
+
 def test_non_public_grid_capacity_data_is_not_described() -> None:
     # 한전 배전망 접속 여유용량은 공개 자료가 아니다. 공개 문서에는 '공개 제한'이라는 사실만 적는다.
     combined = "\n".join(page.read_text(encoding="utf-8") for page in _pages())
