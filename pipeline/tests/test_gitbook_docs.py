@@ -144,8 +144,9 @@ CATALOG_PAGES = {
     "forecast.md",
     "forecast-collect.md",
     "demand.md",
+    "heat-demand.md",
     "oil.md",
-    "grid.md",
+    "gis.md",
 }
 
 
@@ -158,6 +159,20 @@ def test_final_page_tree() -> None:
     assert START_PAGES == {path.name for path in (DOCS / "start").glob("*.md")}
     for stale in ("01-data.md", "02-access.md", "03-terms.md"):
         assert not (DOCS / stale).exists()
+
+
+def test_catalog_hub_groups_pages_into_five_categories_with_live_card_links() -> None:
+    hub = read("04-data-catalog.md")
+    heads = re.findall(r"^### (\d)\. (.+)$", hub, re.M)
+    assert heads == [("1", "GIS"), ("2", "기상"), ("3", "전력데이터"), ("4", "열수요"), ("5", "기타")]
+    # 카드 링크는 공개 주소라 파일 링크 검사에 안 걸린다 — 슬러그가 실제 페이지인지 직접 본다.
+    slugs = set(re.findall(r"energy-research-data/data/04-data-catalog/([\w-]+)", hub))
+    assert slugs
+    for slug in slugs:
+        assert (DOCS / "catalog" / f"{slug}.md").is_file(), slug
+    # 비조회 자료를 소개만 하는 페이지는 그 사실을 분명히 적어야 GPT 가 SQL 을 지어내지 않는다.
+    gis = read("catalog/gis.md")
+    assert "조회할 수 없" in gis and "토지피복도" in gis
 
 
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
