@@ -39,6 +39,7 @@ NAMDONG_HOKI_S = os.getenv("NAMDONG_HOKI_S", "")
 NAMDONG_HOKI_E = os.getenv("NAMDONG_HOKI_E", "")
 NAMDONG_PAGE_INDEX = os.getenv("NAMDONG_PAGE_INDEX", "")
 NAMDONG_OUTPUT_DIR = os.getenv("NAMDONG_OUTPUT_DIR", "")
+KOMIPO_API_KEY = os.getenv("KOMIPO_API_KEY", "")
 NAMBU_API_KEY = os.getenv("NAMBU_API_KEY", "")
 if not NAMBU_API_KEY:
     print("[WARN] NAMBU_API_KEY가 설정되지 않았습니다. 남부발전 PV 수집 시 오류가 발생할 수 있습니다.")
@@ -76,6 +77,7 @@ def get_job_variables():
             "NAMDONG_PAGE_INDEX": NAMDONG_PAGE_INDEX,
             "NAMDONG_OUTPUT_DIR": NAMDONG_OUTPUT_DIR,
             "NAMBU_API_KEY": NAMBU_API_KEY,
+            "KOMIPO_API_KEY": KOMIPO_API_KEY,
             "SMP_LEGACY_DB_URL": SMP_LEGACY_DB_URL,
             "TZ": "Asia/Seoul",
         },
@@ -286,6 +288,16 @@ DEPLOYMENTS = [
         "label": "매년 2월 8일 05:00 (동서발전 지점별 PV → generation 코어)",
         "tags": ["pv", "dongseo", "yearly"],
         "description": "매년 한국동서발전 지점별 태양광(data.go.kr 15099650) 전체 기간 멱등 수집 → generation 코어 + plants 좌표·용량 갱신",
+    },
+    {
+        "flow": "pipeline.prefect_flows.gen_flow.daily_komipo_collection_flow",
+        "name": "daily-komipo-collection",
+        "cron": "30 10 * * *",
+        "label": "매일 10:30 (중부발전 신재생 → generation 코어)",
+        "tags": ["pv", "jungbu", "daily"],
+        "description": "매일 중부발전 신재생(태양광·소수력·연료전지·풍력, B552521)의 최근 10일을 수집하고 "
+                       "증분 적재한다. 종료일은 그저께(부분일 방지). 쿼터 하루 1,000회",
+        "parameters": {"window_days": 10, "budget": 200},
     },
     {
         "flow": "pipeline.prefect_flows.oil_flow.hourly_oil_flow",

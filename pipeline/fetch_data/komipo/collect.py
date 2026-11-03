@@ -4,6 +4,8 @@
   - DAILY 1회 호출 = **2일치**(조회일 + 다음날), 설비당 시간당 1건
   - dataTerm(MONTH/3MONTH/YEAR)은 서버가 무시한다 — 뭘 넣어도 같은 2일치
   - 개발계정 1,000회/일 제한 → --budget 으로 끊어 받고 다음 실행에서 이어받는다
+  - 쿼터는 하루 호출 수만 제한하고 초당 속도는 제한하지 않는다 → aiohttp 로 동시 호출한다
+    (기본 8개. 순차일 때 950회에 29분 걸렸다). 429 가 나면 --concurrency 를 낮춘다
 
 파싱한 long 데이터를 `data/komipo/{station}_{year}.parquet` 로 쌓는다.
 generation 코어 적재는 `load.py` 가 맡는다 (전처리 규칙을 거친다).
@@ -21,16 +23,17 @@ parquet 은 전처리 전 원본으로 남겨 둔다 — DB 에는 스파이크�
 from __future__ import annotations
 
 import argparse
+import asyncio
 import os
-import time
 import urllib.parse
-import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
+import aiohttp
 import pandas as pd
+from yarl import URL
 
 from pipeline.fetch_data.common import config  # noqa: F401  (.env 로딩)
 from pipeline.fetch_data.common.paths import DATA_DIR
@@ -53,6 +56,7 @@ EMPTY_STATIONS = {"8410": "서울건설", "8570": "서천건설"}
 EARLIEST = date(2018, 11, 15)
 NO_DATA_CODE = "02"      # 해당 날짜 데이터 없음 (실패 아님)
 MAX_CONSECUTIVE_FAILS = 10
+CONCURRENCY = 8          # 동시 호출 수. 초당 제한은 미확인 — 429 가 나면 낮춘다
 
 
 def _key() -> str:
@@ -62,13 +66,18 @@ def _key() -> str:
     return key
 
 
-def fetch_day(station: str, day: date, timeout: int = 60) -> List[dict]:
+async def fetch_day(session: aiohttp.ClientSession, station: str, day: date,
+                    timeout: int = 60) -> List[dict]:
     """한 본부의 하루를 요청한다. 응답은 2일치(조회일+다음날)."""
     q = urllib.parse.urlencode({
         "ServiceKey": _key(), "numOfRows": 2000, "pageNo": 1,
         "stationName": station, "dataDate": day.strftime("%Y%m%d"), "dataTerm": "DAILY",
     })
-    body = urllib.request.urlopen(f"{BASE}?{q}", timeout=timeout).read()
+    # encoded=True: 위 urlencode 결과를 aiohttp 가 다시 인코딩하지 않게 한다 (키의 %·+ 보존)
+    async with session.get(URL(f"{BASE}?{q}", encoded=True),
+                           timeout=aiohttp.ClientTimeout(total=timeout)) as r:
+        r.raise_for_status()
+        body = await r.read()
     root = ET.fromstring(body)
     # 에러는 HTTP 200 + resultCode 로 온다.
     #   02 "데이터베이스 에러" = 그 날짜에 데이터가 없다는 뜻 (2026-09-09 실측:
@@ -130,58 +139,73 @@ def to_long(rows: List[dict]) -> pd.DataFrame:
     return df[["siteterm", "unitterm", "timestamp", "daypower"]].dropna(subset=["timestamp"])
 
 
-def run(start: date, end: date, budget: int, out_dir: Path = DEFAULT_OUT,
-        stations: Dict[str, str] = STATIONS) -> int:
-    """[start, end] 를 본부별로 훑는다. 호출 예산 소진 시 중단(다음 실행이 이어받음)."""
+def pending_days(start: date, end: date, have: Set[date]) -> List[date]:
+    """요청할 조회일. 한 번 부르면 day, day+1 이 오므로 2일 간격이고, 둘 다 있으면 건너뛴다."""
+    out, day = [], start
+    while day <= end:
+        if not (day in have and day + timedelta(days=1) in have):
+            out.append(day)
+        day += timedelta(days=2)
+    return out
+
+
+async def _run(start: date, end: date, budget: int, out_dir: Path,
+               stations: Dict[str, str], concurrency: int) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     calls = 0
-    fails = 0  # 연속 실패 — 쿼터 소진이면 전 범위를 헛돌지 않게 끊는다
+    fails = 0  # 연속 실패 — 쿼터 소진이면 남은 호출을 쏘지 않게 끊는다 (동시 호출 수만큼은 이미 나간다)
+    sem = asyncio.Semaphore(concurrency)
 
-    for station, name in stations.items():
-        old, have = load_existing(out_dir, station)
-        new: List[pd.DataFrame] = []
-        day = start
-        while day <= end:
-            if calls >= budget or fails >= MAX_CONSECUTIVE_FAILS:
-                break
-            # 한 번 부르면 day, day+1 이 온다 → 둘 다 있으면 건너뛴다
-            if day in have and (day + timedelta(days=1)) in have:
-                day += timedelta(days=2)
-                continue
+    async def one(session: aiohttp.ClientSession, station: str, name: str,
+                  day: date) -> Optional[pd.DataFrame]:
+        nonlocal calls, fails
+        async with sem:
+            if fails >= MAX_CONSECUTIVE_FAILS:
+                return None
+            calls += 1
             try:
-                rows = fetch_day(station, day)
+                rows = await fetch_day(session, station, day)
             except Exception as e:
                 logger.warning(f"[{name}] {day} 호출 실패: {e}")
-                calls += 1
                 fails += 1
-                day += timedelta(days=2)
-                continue
-            calls += 1
+                return None
             fails = 0
-            long = to_long(rows)
-            if not long.empty:
-                new.append(long)
-            day += timedelta(days=2)
-            time.sleep(0.2)
+            return to_long(rows)
 
-        if new:
-            frames = ([old] if not old.empty else []) + new
-            merged = pd.concat(frames, ignore_index=True).drop_duplicates(
-                subset=["unitterm", "timestamp"], keep="last"
-            )
-            for year, g in merged.groupby(pd.to_datetime(merged["timestamp"]).dt.year):
-                _parquet_path(out_dir, station, int(year)).parent.mkdir(parents=True, exist_ok=True)
-                g.to_parquet(_parquet_path(out_dir, station, int(year)), index=False)
-            logger.info(f"[{name}] 누적 {len(merged):,}행 저장 (이번에 {sum(len(d) for d in new):,}행)")
-        if fails >= MAX_CONSECUTIVE_FAILS:
-            logger.error(f"연속 {fails}회 실패 — 쿼터 소진 의심, {name}({station}) {day} 에서 중단")
-            break
-        if calls >= budget:
-            logger.info(f"호출 예산 {budget} 소진 — {name}({station}) {day} 에서 중단")
-            break
+    async with aiohttp.ClientSession() as session:
+        for station, name in stations.items():
+            old, have = load_existing(out_dir, station)
+            days = pending_days(start, end, have)[: max(budget - calls, 0)]
+            results = await asyncio.gather(*(one(session, station, name, d) for d in days))
+            new = [r for r in results if r is not None and not r.empty]
+
+            if new:
+                frames = ([old] if not old.empty else []) + new
+                merged = pd.concat(frames, ignore_index=True).drop_duplicates(
+                    subset=["unitterm", "timestamp"], keep="last"
+                )
+                for year, g in merged.groupby(pd.to_datetime(merged["timestamp"]).dt.year):
+                    _parquet_path(out_dir, station, int(year)).parent.mkdir(parents=True, exist_ok=True)
+                    g.to_parquet(_parquet_path(out_dir, station, int(year)), index=False)
+                logger.info(f"[{name}] 누적 {len(merged):,}행 저장 (이번에 {sum(len(d) for d in new):,}행)")
+            if fails >= MAX_CONSECUTIVE_FAILS:
+                logger.error(f"연속 {fails}회 실패 — 쿼터 소진 의심, {name}({station}) 에서 중단")
+                break
+            if calls >= budget:
+                logger.info(f"호출 예산 {budget} 소진 — {name}({station}) 에서 중단")
+                break
 
     logger.info(f"수집 종료 — 호출 {calls}회")
     return calls
+
+
+def run(start: date, end: date, budget: int, out_dir: Path = DEFAULT_OUT,
+        stations: Dict[str, str] = STATIONS, concurrency: int = CONCURRENCY) -> int:
+    """[start, end] 를 본부별로 훑는다. 호출 예산 소진 시 중단(다음 실행이 이어받음).
+
+    동기 진입점이다(flow·CLI 용). 이벤트 루프가 이미 도는 곳에서는 `_run` 을 await 하라.
+    """
+    return asyncio.run(_run(start, end, budget, out_dir, stations, concurrency))
 
 
 def _to_date(s: str) -> date:
@@ -194,6 +218,7 @@ def main() -> None:
     p.add_argument("--end", default=None, help="종료일 YYYYMMDD (기본 어제)")
     p.add_argument("--budget", type=int, default=800, help="이번 실행의 최대 호출 수 (기본 800)")
     p.add_argument("--out-dir", default=str(DEFAULT_OUT))
+    p.add_argument("--concurrency", type=int, default=CONCURRENCY, help="동시 호출 수 (429 나면 낮춘다)")
     p.add_argument("--station", default=None,
                    help="본부 코드 쉼표목록 (기본 전체). 예: 8710,9180 — 앞 본부 재탐색 낭비를 막는다")
     a = p.parse_args()
@@ -204,6 +229,7 @@ def main() -> None:
         out_dir=Path(a.out_dir),
         stations={k: v for k, v in STATIONS.items() if k in a.station.split(",")}
         if a.station else STATIONS,
+        concurrency=a.concurrency,
     )
 
 

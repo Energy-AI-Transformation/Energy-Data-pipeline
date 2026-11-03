@@ -156,8 +156,16 @@ def clean(d: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     return d, stat
 
 
-def run(dry: bool = False) -> int:
+def run(dry: bool = False, since: "pd.Timestamp | None" = None) -> int:
+    """since 가 있으면 그 시각 이후 행만 적재한다 (일일 flow 용 증분).
+
+    스파이크 임계값(설비별 p99)은 clean() 이 전체 이력으로 먼저 구하므로, 구간을
+    좁혀도 임계값이 흔들리지 않는다 — 걸러내는 건 그 뒤다.
+    """
     d, stat = clean(read_all())
+    if since is not None:
+        d = d[d["timestamp"] >= since]
+        stat["since 이후"] = len(d)
     for k, v in stat.items():
         logger.info(f"  {k}: {v:,}")
 
@@ -191,4 +199,6 @@ def run(dry: bool = False) -> int:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
-    run(ap.parse_args().dry_run)
+    ap.add_argument("--since", default=None, help="이 날짜(YYYYMMDD) 이후만 적재 (기본 전체)")
+    a = ap.parse_args()
+    run(a.dry_run, pd.Timestamp(a.since) if a.since else None)
