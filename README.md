@@ -76,7 +76,14 @@ docker compose pull && docker compose up -d
 
 - 접속은 **Tailscale 주소에서만** 열린다(`100.127.20.105:8099`, CSV `:8098`). 연구원은 authkey 로 tailnet 에 합류한 뒤 접속한다. 절차는 `ops/tailscale/`.
 - `~/librechat/` 에 두는 것: `compose.yml`(저장소 `llm/librechat/compose.yml` 사본)과 env 파일 `.env`(DEMO_RO_PW), `librechat.env`(OpenAI 키), `mcp.env`, `weather.env`. env 파일은 권한 600. nginx.conf·librechat.yaml·skills 는 이미지에 들어 있다.
-- 연구원 계정·대화는 docker 볼륨 `librechat-direct-ip_mongo-data` 에 있다. 지우지 않는다. **이 볼륨을 쓰는 다른 mongo 컨테이너(옛 8109 스택의 `librechat-direct-ip-mongo`)가 떠 있으면 먼저 내린다.** 한 볼륨에 mongod 두 개가 붙으면 계정 데이터가 깨진다. 확인: `docker ps --filter volume=librechat-direct-ip_mongo-data`
+- 연구원 계정·대화는 docker 볼륨 `librechat-users` 에 있다. 지우지 않는다. `docker compose down -v` 는 쓰지 않는다.
+- **처음 전환할 때만** 옛 8109 스택의 계정을 옮긴다. 원본 볼륨은 확인이 끝날 때까지 남겨 둔다.
+  ```bash
+  docker stop librechat-direct-ip librechat-direct-ip-mongo   # mongod 가 꺼진 상태에서 복사해야 한다
+  docker compose create mongodb                               # librechat-users 볼륨을 이 스택 소유로 만든다
+  docker run --rm -v librechat-direct-ip_mongo-data:/from:ro -v librechat-users:/to alpine cp -a /from/. /to/
+  docker compose up -d
+  ```
 - 설정(nginx.conf, librechat.yaml, skills)과 GitBook 문서(`describe_data` 카탈로그)를 고치면 main 에 푸시하고 위 명령을 다시 돌린다.
 
 ### 서버 처음 세팅
