@@ -24,3 +24,11 @@ jobs:
           tags: |
             ghcr.io/energy-ai-transformation/energy-data-pipeline:latest
             ghcr.io/energy-ai-transformation/energy-data-pipeline:${{ github.sha }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: llm/librechat/mcp.Dockerfile
+          push: true
+          tags: |
+            ghcr.io/energy-ai-transformation/energy-mcp:latest
+            ghcr.io/energy-ai-transformation/energy-mcp:${{ github.sha }}

@@ -2,7 +2,11 @@
 # (2026-10-06~21 에는 계획기+브라우저 승인 방식 workflow 모드였다. 필요하면 ENERGY_MCP_MODE 를 되돌린다)
 # (로컬 Qwen 스택은 2026-08-21 제거 — GPU/CUDA 복구 시 git 역사에서 복원)
 #
-#   docker compose -f llm/librechat/compose.yml up -d --build
+# 운영 배포 (서버에 코드 없음): ~/librechat/ 에 이 파일과 nginx.conf, librechat.yaml,
+# skills/, env 파일(.env, librechat.env, mcp.env, weather.env)을 두고
+#   cd ~/librechat && docker compose pull && docker compose up -d
+# energy-mcp 이미지는 main 푸시 때 GitHub Actions 가 GHCR 로 빌드한다
+# (.github/workflows/docker-publish.yml). 설정 파일을 저장소에서 고쳤다면 ~/librechat/ 로 다시 복사한다.
 #   브라우저: http://<tailnet-IP>:8099  (Tailscale 연결 후 직접 가입)
 #
 # 외부 입구는 nginx 하나다: 8099(UI) / 8098(CSV). 내부 서비스는 포트 미공개.
@@ -61,9 +65,8 @@ services:
     restart: unless-stopped
 
   energy-mcp:
-    build:
-      context: ../..
-      dockerfile: llm/librechat/mcp.Dockerfile
+    # 로컬 시험 빌드: docker build -f llm/librechat/mcp.Dockerfile -t <이 이름> .  (저장소 루트에서)
+    image: ghcr.io/energy-ai-transformation/energy-mcp:latest
     container_name: energy-mcp
     # weather.env 의 Mongo 계정은 NAS 기상 수집 작업 상태용, mcp.env 의 API key 는 workflow 모드 계획기용(비밀값, git 미추적).
     env_file: [mcp.env, weather.env]
@@ -84,8 +87,6 @@ services:
       ENERGY_MCP_EXPORT_URL: http://${DEMO_HOST:-100.127.20.105}:8098
     volumes:
       - exports:/exports
-      # describe_data 도구가 읽는 사람용 문서(GitBook 원본). 문서를 고치면 재빌드 없이 반영된다.
-      - ../../docs/gitbook:/docs:ro
       - /mnt/nvme/weather-data/src:/mnt/nvme/weather-data/src:ro
       - "/mnt/nvme/weather-data/지역코드 copy.csv:/mnt/nvme/weather-data/지역코드 copy.csv:ro"
       - /mnt/nvme/weather-data/nas-weather:/mnt/nvme/weather-data/nas-weather
@@ -127,14 +128,18 @@ services:
       DEPLOYMENT_SKILLS_DIR: /app/skill
     volumes:
       - ./librechat.yaml:/app/librechat.yaml:ro
-      - ../skills:/app/skill:ro
+      - ./skills:/app/skill:ro
     networks:
       - pvnet
     restart: unless-stopped
 
 volumes:
   exports:
+  # 연구원 계정·대화 기록. 2026-10~11 에 8109 임시 스택(librechat-direct-ip)으로 가입한
+  # 사용자가 이 볼륨에 있어서, 이름을 그대로 이어받는다. 옛 llm-demo_mongo-data 는 쓰지 않는다.
   mongo-data:
+    external: true
+    name: librechat-direct-ip_mongo-data
   weather-state:
     name: energy-weather-state
     external: true

@@ -11,6 +11,8 @@ WORKDIR /opt/mcp-server
 RUN uv sync --frozen --no-dev
 ENV PATH="/opt/mcp-server/.venv/bin:$PATH"
 COPY llm/librechat/serve_exports.py /serve_exports.py
+# describe_data 도구가 읽는 사람용 문서(GitBook 원본). 문서를 고치면 main 푸시로 이미지가 다시 빌드된다.
+COPY docs/gitbook /docs
 
 EXPOSE 8000 8098
 CMD ["sh", "-c", "mkdir -p /exports && python /serve_exports.py & exec energy-mcp"]

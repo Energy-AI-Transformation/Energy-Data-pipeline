@@ -9,5 +9,7 @@ __pycache__/
 .env
 *.env
 data/
-docs/
+# energy-mcp 이미지가 GitBook 원본을 /docs 로 넣는다. 나머지 문서는 뺀다.
+docs/*
+!docs/gitbook/
 *.pdf
