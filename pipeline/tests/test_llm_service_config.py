@@ -511,3 +511,18 @@ def test_librechat_uses_server_instructions_and_approval_proxy():
         name == "proxy_set_header" and value.startswith("X-Forwarded-For")
         for name, value in directives
     )
+
+
+def test_compose_runs_from_code_free_deploy_folder():
+    """서버의 ~/librechat/ 에는 저장소가 없다. 바인드 마운트가 저장소 밖(../)을
+    가리키거나 이미지를 현장에서 빌드하면 그 폴더에서 뜨지 않는다."""
+    named = set(CONFIG["volumes"])
+    for name, service in CONFIG["services"].items():
+        assert "build" not in service, name
+        for volume in service.get("volumes", []):
+            src = volume["source"] if isinstance(volume, dict) else volume.split(":", 1)[0]
+            # 설정 파일은 이미지에 들어간다. 호스트 경로는 NAS 기상 데이터만 허용한다.
+            assert src in named or src.startswith("/mnt/nvme/weather-data/"), (name, src)
+    for name in ("energy-mcp", "librechat", "nginx"):
+        assert CONFIG["services"][name]["image"].startswith("ghcr.io/energy-ai-transformation/"), name
+    assert CONFIG["volumes"]["mongo-data"]["name"] == "librechat-direct-ip_mongo-data"

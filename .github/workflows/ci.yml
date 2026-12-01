@@ -34,11 +34,9 @@ jobs:
         env:
           PYTHONPATH: .
         run: |
-          uv run python -c "import fetch_data; print('ok: fetch_data')"
-          uv run python -c "import prefect_flows; print('ok: prefect_flows')"
-          uv run python -c "import notify; print('ok: notify')"
+          uv run python -c "import pipeline.fetch_data, pipeline.prefect_flows.deploy, pipeline.fetch_data.common.notify; print('ok: imports')"
 
       - name: Run tests
         env:
           PYTHONPATH: .
-        run: uv run pytest tests/ -v
+        run: uv run pytest -v   # 경로·옵션은 pyproject.toml [tool.pytest.ini_options]

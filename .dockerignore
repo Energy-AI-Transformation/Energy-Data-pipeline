@@ -6,8 +6,12 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .DS_Store
-.env
-*.env
+# 비밀값은 어느 폴더에 있든 뺀다. '.env' 만 쓰면 루트만 걸려서 llm/librechat/*.env 가 이미지에 들어갔다.
+**/.env
+**/*.env
+**/.env.*
 data/
-docs/
+# energy-mcp 이미지가 GitBook 원본을 /docs 로 넣는다. 나머지 문서는 뺀다.
+docs/*
+!docs/gitbook/
 *.pdf

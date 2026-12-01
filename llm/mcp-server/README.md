@@ -15,9 +15,9 @@
 
 LibreChat은 Streamable HTTP로 연결합니다. 서버 안내문(`LEGACY_INSTRUCTIONS`)은 일하는 방식과
 데이터 지도(뷰 이름·내용)를 담고, 기간처럼 변하는 값은 넣지 않습니다. 데이터 자체에 대한 질문은
-`describe_data`가 `docs/gitbook`의 카탈로그 문서(컨테이너에는 `/docs`로 읽기전용 마운트,
+`describe_data`가 `docs/gitbook`의 카탈로그 문서(이미지 빌드 때 `/docs`에 들어감,
 `ENERGY_MCP_DOCS_DIR`)와 DB에서 실측한 뷰별 기간(10분 캐시)을 돌려줍니다. 문서를 고치면
-재빌드 없이 반영됩니다. `run_sql`은 단일 문장을 읽기전용 세션·`demo_ro`·실행 시간 제한으로
+main에 푸시해 이미지를 다시 빌드하고 서버에서 `docker compose pull`해야 반영됩니다. `run_sql`은 단일 문장을 읽기전용 세션·`demo_ro`·실행 시간 제한으로
 실행하고 미리보기와 CSV 링크를 돌려줍니다.
 
 `hints.KNOWN_VIEWS`, 안내문의 데이터 지도, `RANGE_SPECS`는 DB와 어긋나기 쉬우므로
