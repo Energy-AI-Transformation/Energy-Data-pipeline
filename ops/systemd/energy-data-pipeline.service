@@ -9,12 +9,12 @@ StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-WorkingDirectory=/mnt/nvme/Energy-Data-pipeline
+# 운영 compose 는 코드 없는 배포 폴더의 사본이다 (GHCR 이미지 pull 방식, README 참고).
+WorkingDirectory=/home/dlwhdtmd/energy-pipeline
 ExecStartPre=/usr/bin/test -f /mnt/iscsi/postgres/demand-postgres/PG_VERSION
 ExecStartPre=/usr/bin/test -f /mnt/iscsi-renewable/postgres/pv-data-postgres/PG_VERSION
-ExecStart=/usr/bin/docker compose -f /mnt/nvme/weather-pipeline/docker/docker-compose.yml up -d demand-db
-ExecStart=/usr/bin/docker compose -f ops/docker/docker-compose.yml up -d
-ExecStopPost=-/bin/sh -c '/usr/bin/docker compose -f ops/docker/docker-compose.yml stop & /usr/bin/docker compose -f /mnt/nvme/weather-pipeline/docker/docker-compose.yml stop demand-db & wait'
+ExecStart=/usr/bin/docker compose up -d
+ExecStopPost=-/usr/bin/docker compose stop
 Restart=on-failure
 RestartSec=30
 TimeoutStartSec=180

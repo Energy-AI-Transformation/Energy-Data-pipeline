@@ -1,232 +1,233 @@
 # Energy-Data-pipeline
 
-대한민국 발전·전력 데이터를 수집·전처리·적재하는 ETL 파이프라인입니다. 조회는 직접 SQL과 LibreChat+MCP 자연어 서비스로 제공합니다.
-Prefect 2로 오케스트레이션하고 PostgreSQL에 저장합니다.
+국내 발전량·전력수요·SMP·기상·유가 데이터를 매일 자동으로 모아 PostgreSQL 에 쌓는 수집 서버다.
+수집 일정은 Prefect 2 가 돌리고, 연구원은 직접 SQL 이나 LibreChat 자연어 조회로 꺼내 쓴다.
 
-LibreChat 자연어 조회는 AI가 SQL을 작성해 공용 읽기전용 role `demo_ro`로 바로 실행하고,
-사용한 SQL과 CSV 링크를 함께 보여줍니다. 사용 흐름과 OpenAI 전송·데이터
-보존 범위는 [GitBook 안내](docs/gitbook/README.md)에서 확인하세요.
-
-**수집 도메인**
-- **태양광(PV)** — 남부발전(API), 남동발전(koenergy.kr 스크래핑)
-- **풍력(Wind)** — 남동발전(공공API), 서부·한경(CSV 적재)
-- **비태양광(KOEN gen)** — 남동발전 해양소수력·연료전지·화력(koenergy.kr)
-- **기상(Weather)** — 기상청 ASOS
-- **SMP(계통한계가격)** — KPX 하루전/실시간 + EPSIS 가중평균(육지/제주)
-- **제주(Jeju)** — 계통수급 실시간·수급 월별·연료원별 거래량·시간별 수요
-
-코드·주석·문서는 한국어가 기본입니다.
+- **운영자**는 위에서부터 읽는다. 배포·점검·장애 대응이 앞에 있다.
+- **연구원**은 [데이터 목록](#데이터-목록-연구원용)과 [GitBook 안내](docs/gitbook/README.md)로 바로 가면 된다.
 
 ---
 
-## 디렉터리 구조
+## 한눈에 보기
 
 ```
-Energy-Data-pipeline/
-├── pipeline/                       # 파이프라인 본체
-│   ├── fetch_data/                 #   수집기 (소스별)
-│   │   ├── common/                 #     paths·db_utils·generation_core·notify·koen·logger
-│   │   ├── config/                 #     station_list.csv · plant.json
-│   │   ├── pv/                     #     남부·남동·EKR·동서 태양광
-│   │   ├── gen/                    #     KOEN 비태양광 (해양소수력·연료전지·화력·풍력)
-│   │   ├── smp/  weather/  oil/  demand/  jeju/  komipo/
-│   ├── prefect_flows/              #   flow 래퍼 (수집기엔 @flow 없음)
-│   │   └── deploy.py               #     모든 deployment/스케줄 등록 — 정본
-│   └── tests/
-│
-├── ops/                            # 운영 자산
-│   ├── docker/                     #   ★ 운영 스택 (docker-compose.yml · Dockerfile)
-│   ├── systemd/                    #   부팅 복구 유닛
-│   ├── scripts/                    #   DB 백업/복원, 일회성 유틸
-│   └── sql/                        #   research 쿼리 · FDW · migrations/
-│
-├── llm/                            # LibreChat 운영 조회 서비스
-│   ├── mcp-server/                 #   energy-mcp (별도 파이썬 프로젝트)
-│   └── librechat/                  #   LibreChat + nginx + PgBouncer 스택
-│
-├── data/                           # ★ 살아남는 유일한 경로 (컨테이너 마운트)
-│   ├── asos_*.csv  oil/  komipo/  smp/  backups/
-│   └── (중간 산출물은 /tmp/energy-pipeline — DB 가 정본이라 안 쌓는다)
-│
-├── docs/  intake/
-└── Makefile · pyproject.toml · uv.lock · .env · CLAUDE.md · README.md
+ 개발 PC ──git push──▶ GitHub ──Actions 빌드──▶ GHCR 이미지
+                                                   │ docker compose pull
+                                                   ▼
+ ┌──────────────── 운영 서버 (~/energy-pipeline, 코드 없음) ────────────────┐
+ │  pv-prefect-server ◀── pv-pipeline-worker ──▶ flow 컨테이너 (GHCR 이미지)  │
+ │        │ (일정 관리)        (실행 요청)          │ 수집 → 적재            │
+ │        ▼                                         ▼                        │
+ │  pv-prefect-postgres                 pv-data-postgres   demand-postgres   │
+ │  (Prefect 내부 기록)                 (발전·SMP·기상)    (수요·발전원 구성) │
+ └──────────────────────────────────────────────┬─────────────┬─────────────┘
+                                                │ 데이터 파일  │
+                                       NAS iSCSI 디스크 (/mnt/iscsi-renewable, /mnt/iscsi)
 ```
 
-> **네이밍 규약**: 수집기 파일명은 역할 동사로 통일합니다 — `*_collect`(라이브 수집) · `*_backfill`(일회성/이력) · `*_transform`(wide→long 변환) · `*_probe`(보조 탐지).
-> **레이어 규칙**: `@flow`는 `pipeline/prefect_flows/`에만 두고, 수집기는 단일 진입점 `run(...)`을 노출합니다.
-
----
-
-## 운영 스택 (ops/docker/)
-
-실제 운영은 `ops/docker/docker-compose.yml` 스택을 사용합니다 (`Makefile` 기준).
-
-| 컨테이너 | 역할 | 포트(host) |
+| 컨테이너 | 하는 일 | 접속 (서버에서) |
 |---|---|---|
-| **pv-data-postgres** | 메인 데이터 DB (PV·풍력·SMP·gen·plants·generation) | `5436` |
-| **pv-prefect-server** | Prefect 오케스트레이션 | `4400` |
-| **pv-prefect-postgres** | Prefect 메타DB | 내부 |
-| **pv-pipeline-worker** | Docker 워크풀(`pv-pool`) 워커 — flow run 컨테이너 기동 | - |
-| **pv-deployer** | `pv-pipeline:latest` 빌드 + `deploy.py` 1회 실행 | - |
+| `pv-data-postgres` | 메인 DB. 발전량·발전소·SMP·기상 | `localhost:5436` (db/user `pv`) |
+| `demand-postgres` | 수요 DB. 전국 수요 5분·발전원 구성 5분·제주 수급 | `localhost:5433` (db/user `demand`) |
+| `pv-prefect-server` | 수집 일정·실행 기록. 웹 UI | `http://localhost:4400` (서버 안에서만) |
+| `pv-prefect-postgres` | Prefect 내부 기록용 DB | 외부 노출 없음 |
+| `pv-pipeline-worker` | 일정이 되면 flow 컨테이너를 띄운다 | - |
+| `pv-deployer` | 기동할 때 한 번 실행돼 수집 일정 19개를 등록하고 끝난다 | - |
 
-- 호스트에서 메인 DB 접속: `postgresql+psycopg2://pv:pv@localhost:5436/pv`
-- 컨테이너 내부에선 호스트명 `pv-db`(=pv-data-postgres). `resolve_db_url`이 환경을 자동 전환합니다.
+**용어 세 개를 섞지 않는다.**
+- **iSCSI** 는 DB 파일이 실제로 놓인 NAS 디스크다. 서버에는 `/mnt/iscsi-renewable`(pv DB), `/mnt/iscsi`(demand DB) 폴더로 보인다.
+- **FDW** 는 한 DB 가 다른 DB 의 테이블을 자기 것처럼 읽는 연결이다. pv DB 의 `research.gen_mix_5min` 같은 테이블은 실제로는 demand DB 를 읽고 있다.
+- **배포(GHCR)** 는 수집 코드 이미지만 바꾼다. DB 컨테이너는 공식 `postgres:14` 이미지라 배포와 상관없고, 데이터도 그대로다.
+
+---
+
+## 배포
+
+코드는 개발 PC 에서 고치고, 서버는 이미지를 받기만 한다.
 
 ```bash
-make up        # docker compose -f ops/docker/docker-compose.yml up -d
-make rebuild   # 이미지 재빌드 + deployer 재실행 (코드/스케줄 변경 반영)
-make logs-worker
-make ps
-make db        # psql 접속
+# 1) 개발 PC
+git push origin main
+#    → GitHub Actions 'docker-publish' 가 이미지를 빌드해
+#      ghcr.io/energy-ai-transformation/energy-data-pipeline:{latest, <커밋sha>} 로 올린다.
+#      Actions 탭에서 초록색이 될 때까지 기다린다.
+
+# 2) 서버
+cd ~/energy-pipeline
+docker compose pull
+docker compose up -d        # pv-deployer 가 다시 돌며 일정을 재등록한다
 ```
 
-> 과거 루트에 있던 옛 `docker-compose.yml`은 2026-08 에 제거했습니다. 운영은 `ops/docker/docker-compose.yml` 스택을 기준으로 하세요.
+- 다음 flow 실행부터 새 코드가 쓰인다. 이미 돌고 있는 실행은 옛 이미지로 끝난다.
+- **되돌리기**: `docker-compose.yml` 의 `:latest` 를 `:<이전 커밋sha>` 로 바꾸고 2) 를 반복한다.
+- **compose 파일을 고쳤다면** 저장소의 `ops/docker/docker-compose.yml` 을 `~/energy-pipeline/` 로 다시 복사해야 반영된다.
+- **`.env` 를 고쳤다면** `docker compose up -d` 만 다시 하면 된다. API 키는 등록 시점에 flow 설정에 들어가므로 deployer 가 다시 돌아야 반영된다.
+- 일일 수집(09:00~10:30 KST) 시간대는 피해서 배포한다.
 
----
-
-## Prefect Flows & 스케줄
-
-`pv-deployer`가 `pipeline/prefect_flows/deploy.py`로 아래 deployment를 등록합니다 (KST).
-
-| Deployment | 스케줄 | 소스 flow |
-|---|---|---|
-| `daily-weather-collection` | 매일 09:00 | prefect_pipeline |
-| `daily-nambu-pv-collection` | 매일 09:30 | nambu_pv_flow |
-| `monthly-namdong-pv-collection` | 매월 10일 10:00 | namdong_pv_flow |
-| `monthly-koen-gen-collection` | 매월 10일 | gen_flow |
-| `daily-smp-collection` | 매일 09:00 (전날 데이터) | smp_flow |
-| `monthly-smp-aggregate` | 매월 2일 07:00 | smp_flow |
-| `daily-smp-realtime-jeju` | 매일 19:00 | smp_flow |
-| `weekly-smp-legacy-sync` | 매주 월 07:00 | smp_flow |
-| `jeju-realtime-collection` | 매 5분 | jeju_flow |
-| `jeju-sukub-monthly-collection` | 매월 1일 01:00 | jeju_flow |
-| `jeju-gen-monthly-collection` | 매월 1일 02:00 | jeju_flow |
-| `jeju-demand-quarterly-collection` | 분기 1일 03:00 | jeju_flow |
-
----
-
-## 데이터베이스 구조
-
-메인 DB: **`pv-data-postgres`** (host `localhost:5436`, 컨테이너 `pv-db:5432`, db `pv`). 총 12개 테이블이 **2계층**으로 구성됩니다.
-
-### 계층 모델: 소스별 수집 테이블 → 통합 코어 (dual-write 트리거)
-
-```
-수집기 ─INSERT→  nambu_generation ───┐
-                 namdong_generation  ├─[AFTER INSERT 트리거]→ generation  (plant_id 자동해소, source='api')
-                 wind_namdong/seobu/hangyoung ─┘                ▲
-                                                    plants ─FK──┘   (백필 적재분은 source='backfill')
-```
-
-수집기는 **발전사별 raw 테이블**에 적재하고, 5개 트리거가 `plant_id`를 해소해 **통합 `generation`** 으로 미러링합니다(없는 발전소는 `plants`에 자동 등록).
-
-### 통합 코어 (정규화 목표)
-
-**`plants`** — 발전소 마스터 (87행). 좌표·용량·연료원·운영사의 단일 진실 원천.
-
-| 컬럼 | 타입 | 비고 |
-|---|---|---|
-| `plant_id` | serial PK | |
-| `plant_name`, `unit_no` | varchar | **UNIQUE(plant_name, unit_no)** |
-| `plant_code` | varchar | 외부코드(예: nambu gencd) |
-| `fuel_type` | varchar | solar · wind · hydro · thermal · fuel_cell |
-| `operator` | varchar | nambu · namdong · seobu · hangyoung |
-| `region` | varchar | mainland · jeju |
-| `capacity_mw`, `capacity_confidence` | double·varchar | 용량 / 신뢰도(확실·근사·불확실) |
-| `lat`,`lon`,`address`,`site_name` | | 위치 |
-| `install_angle`,`module_spec`,`inverter_spec` | | PV 전용 스펙 |
-
-> 현재 분포: nambu solar 18 · namdong solar 23 / wind 5 / thermal 24 / fuel_cell 8 / hydro 4 · seobu wind 4 · hangyoung wind 1.
-
-**`generation`** — 시간별 발전량 통합 (약 **344만행**).
-
-| 컬럼 | 타입 | 비고 |
-|---|---|---|
-| `timestamp`, `plant_id` | timestamp·int | **PK (timestamp, plant_id)** · plant_id→`plants` FK |
-| `gen_kwh` | double | 단위 kWh |
-| `source` | varchar | `api`(라이브 트리거 ~1.3만) / `backfill`(이력 ~342만) |
-
-- 인덱스: `(plant_id, timestamp DESC)`, **BRIN**(timestamp)
-- **`v_generation_hourly`** 뷰: `generation ⋈ plants` (외부/FDW 노출용 — timestamp·plant_name·unit_no·fuel_type·operator·region·lat·lon·gen_kwh)
-
-### 소스별 수집 테이블 (트리거로 `generation` 미러링)
-
-| 테이블 | 행수 | 주요 컬럼 | 트리거 |
-|---|---:|---|---|
-| `nambu_generation` | 856K | datetime·gencd·hogi·plant_name·generation·daily_*(레거시 집계) | `dualwrite_nambu` |
-| `namdong_generation` | 872K | datetime·plant_name·**hour**·generation | `dualwrite_namdong` |
-| `wind_namdong` | 172K | timestamp·plant_name·generation · uniq(ts,plant) | `dualwrite_wind_namdong` |
-| `wind_seobu` / `wind_hangyoung` | — | 〃 (+ capacity_mw) | `dualwrite_wind_*` |
-| `nambu_plants` / `namdong_plants` | 0 | 레거시 메타(현재 미사용) | - |
-
-> ⚠️ raw 테이블은 발전사별로 스키마가 제각각(시간 컬럼 `datetime`/`timestamp`, namdong은 별도 `hour`, nambu는 daily 집계 컬럼)이라 통합 `generation`이 정규화 레이어 역할을 합니다.
-
-### SMP 테이블 (독립 — 트리거 없음)
-
-단위 원/kWh, 시각 KST 구간시작, `region` = land / jeju / unified(2010년 이전 단일가격).
-
-| 테이블 | 행수 | 컬럼 (유니크키) |
-|---|---:|---|
-| `smp_hourly` | 364K | timestamp · region · price — **uniq(timestamp, region)** |
-| `smp_weighted_avg` | 16K | period_type(daily/monthly/yearly) · period · region · price_type(smp/blmp) · weighted_avg — **uniq(4컬럼)** |
-| `smp_realtime_jeju` | 79K | timestamp(15분) · region · price · is_confirmed(D+1 확정) — **uniq(timestamp, region)** |
-
-> SMP 적재 시 `smp_data/<table>.csv`로 자동 미러링됩니다.
-
-### 외부 연동
-- 이 DB는 논리복제 `pub_all`(generation·plants·smp 등)을 발행합니다.
-- **Energy-hub**(:5437, 제주 디지털 트윈)가 FDW로 generation/plants/smp를 소비합니다. demand-postgres(:5433, 전국 수요)·energy-hub-db(:5437)는 별도 프로젝트 스택입니다.
-
----
-
-## 실행 / 수동 수집
+### 서버 처음 세팅
 
 ```bash
-uv sync                                   # 의존성 설치
+# GHCR 로그인 — GitHub 개인 토큰(classic), read:packages 권한만
+echo <토큰> | docker login ghcr.io -u <GitHub아이디> --password-stdin
 
-# 운영 스택 기동
-make up
-
-# 수집기 수동 실행 (호스트, .env 로드 필요)
-uv run python -m fetch_data.smp.smp_collect            # SMP 시간별 + 일별 가중평균
-uv run python -m fetch_data.smp.smp_aggregate --period all
-uv run python -m fetch_data.smp.smp_realtime --backfill # 제주 실시간 과거 일괄
-
-# 남부 PV 백필 (메인 DB 5436 으로 적재)
-uv run python -m pipeline.fetch_data.pv.nambu_backfill \
-  --db-url "postgresql+psycopg2://pv:pv@localhost:5436/pv"
-  # 옵션: --start --end --gencd --hogi --slack --debug
-
-# 풍력 테이블 초기화 + CSV 백필
-
-# DB 백업 / 복원 (→ NAS)
-scripts/backup_pv_db.sh
-scripts/restore_pv_db.sh <백업파일>
+mkdir -p ~/energy-pipeline && cd ~/energy-pipeline
+cp <저장소>/ops/docker/docker-compose.yml .
+cp <저장소>/.env .  && chmod 600 .env
+docker compose pull && docker compose up -d
 ```
 
-> 테스트/린트 설정은 없습니다.
+compose 는 아래 호스트 경로를 직접 붙인다. 다른 서버로 옮길 때는 이 경로부터 맞춘다.
+
+| 경로 | 용도 |
+|---|---|
+| `/mnt/iscsi-renewable/postgres/pv-data-postgres` | pv DB 데이터 (iSCSI) |
+| `/mnt/iscsi/postgres/demand-postgres` | demand DB 데이터 (iSCSI) |
+| `/mnt/nvme/Energy-Data-pipeline/data` | 수집 결과 CSV·커서 parquet. flow 컨테이너가 `/app/data` 로 쓴다 |
+| `/mnt/nvme/weather-data/nas-weather` | 동네예보 원본 (읽기 전용) |
+| `/mnt/iscsi-renewable/jeju_data` | 제주 CSV (Energy-hub 와 주고받는 파일) |
+
+재부팅 뒤 자동 기동은 `ops/systemd/energy-data-pipeline.service` 가 맡는다. 설치는 `sudo ops/scripts/install_boot_recovery.sh`.
 
 ---
 
-## 환경 변수 (`.env`)
+## 일상 점검
+
+```bash
+docker ps --format '{{.Names}}\t{{.Status}}' | grep -E 'pv-|demand'   # 컨테이너가 떠 있는지
+docker logs --tail 50 pv-pipeline-worker                               # 실행 요청이 나가는지
+```
+
+- **실행 결과**는 Prefect UI(`http://localhost:4400`) 의 Flow Runs 에서 본다. 실패하면 Slack 으로도 알림이 온다.
+- **데이터가 들어왔는지**는 DB 에서 바로 본다.
+  ```sql
+  SELECT p.operator, p.fuel_type, max(g.timestamp)
+  FROM generation g JOIN plants p USING (plant_id) GROUP BY 1, 2 ORDER BY 1, 2;
+  ```
+  월 1회 수집(남동)은 최신값이 전월 말이 정상이다.
+- **수동 재실행**: Prefect UI 에서 deployment 를 골라 *Run* 을 누른다. 컨테이너·이미지 조건이 운영과 같아서 이 방법이 가장 안전하다.
+
+### 수집 일정 (KST)
+
+| Deployment | 주기 | 내용 |
+|---|---|---|
+| `jeju-realtime-collection` | 5분 | 제주 계통수급 실시간 |
+| `realtime-gen-mix-collection` | 5분 | KPX 발전원별 발전량 → demand DB `gen_mix_5min` |
+| `unified-demand-collection` | 10분 | 전국 수요, 매시 수요-기상 집계 |
+| `jeju-supply-demand-db-sync` | 10분 | 제주 수급 → demand DB (Energy-hub 가 FDW 로 읽음) |
+| `hourly-oil-price` | 매시 05분 | 브렌트·WTI 1시간봉 → CSV (file_fdw) |
+| `daily-weather-collection` | 매일 09:00 | 기상청 ASOS |
+| `daily-smp-collection` | 매일 09:00 | 전날 SMP 시간별·일별 |
+| `daily-nambu-pv-collection` | 매일 09:30 | 남부발전 PV |
+| `daily-komipo-collection` | 매일 10:30 | 중부발전 신재생 |
+| `daily-smp-realtime-jeju` | 매일 19:00 | 제주 실시간 15분 SMP |
+| `weekly-smp-legacy-sync` | 매주 월 07:00 | SMP 개인 DB 백업 |
+| `jeju-sukub-monthly-collection` | 매월 1일 01:00 | 제주 수급 |
+| `jeju-gen-monthly-collection` | 매월 1일 02:00 | 제주 연료원별 거래량 |
+| `monthly-smp-aggregate` | 매월 2일 07:00 | SMP 월·연 가중평균 |
+| `monthly-namdong-pv-collection` | 매월 10일 10:00 | 남동발전 PV |
+| `monthly-koen-gen-collection` | 매월 10일 10:00 | 남동발전 풍력·화력·연료전지·소수력 |
+| `jeju-demand-quarterly-collection` | 분기 1일 03:00 | 제주 시간별 수요 |
+| `yearly-ekr-pv-collection` | 1월 8일 04:00 | 농어촌공사 영암·율치 PV |
+| `yearly-ewp-pv-collection` | 2월 8일 05:00 | 동서발전 PV |
+
+정본은 `pipeline/prefect_flows/deploy.py` 의 `DEPLOYMENTS` 다. 이 표와 다르면 코드가 맞다.
+
+---
+
+## 자주 겪는 문제
+
+| 증상 | 원인과 대응 |
+|---|---|
+| flow 가 `image not found` 로 실패 | 서버에 이미지가 없다. `docker compose pull` |
+| `docker compose pull` 이 `denied` | GHCR 로그인이 풀렸거나 토큰이 만료됐다. 다시 `docker login ghcr.io` |
+| 남동 월간 수집이 "plants 에 없는 설비" 로 멈춤 | 원천이 설비 표기를 바꿨다. 자동 등록은 일부러 막아 뒀다. 확인한 뒤 `plants` 에 등록하고 재실행 |
+| KPX 발전원 구성이 매일 03:05 전후 실패 | KPX 점검 시간이다. 다음 회차가 채우므로 두면 된다 |
+| koenergy.kr SSL 오류 | 사이트가 중간 인증서를 빠뜨린다. 수집기가 보충하고 있으니 인증서가 바뀌었는지 본다 |
+| 중부발전 수집이 429 | 하루 호출 한도(약 1,000회) 초과. 다음 날 자동으로 이어 받는다 |
+| 서버 재부팅 뒤 DB 가 안 뜸 | iSCSI 마운트 문제다. [iSCSI·Docker 복구 런북](docs/ISCSI_DOCKER_RECOVERY.md) |
+
+**하지 말 것**
+- `docker compose up --remove-orphans` 금지. 프로젝트 이름(`docker`)이 다른 스택과 겹쳐서 엉뚱한 컨테이너가 지워질 수 있다.
+- `data/` 아래 `pwrgentran`·`komipo` parquet 은 지우지 않는다. 수집 커서와 미적재 원본이다.
+- `.env` 를 이미지나 커밋에 넣지 않는다. `.dockerignore`·`.gitignore` 가 막고 있다.
+
+---
+
+## 데이터 목록 (연구원용)
+
+접속 방법·사용 예시는 [GitBook 안내](docs/gitbook/README.md) 가 정본이다. 연구원은 `research` 스키마만 보면 된다.
+
+LibreChat 자연어 조회는 AI 가 SQL 을 작성해 공용 읽기전용 role `demo_ro` 로 바로 실행하고, 사용한 SQL 과 CSV 링크를 함께 보여준다. OpenAI 로 전송되는 범위와 데이터 보존 기간도 GitBook 에 있다.
+
+| 테이블 | 내용 | 주기 |
+|---|---|---|
+| `research.generation` | 발전소별 발전량 (kWh). 남부·남동·중부·동서·농어촌·서부 | 1시간 |
+| `research.plants` | 발전소 목록. 연료원·운영사·용량·좌표·시군구 | - |
+| `research.smp_hourly` | SMP 육지·제주 (원/kWh) | 1시간 |
+| `research.smp_realtime_jeju` | 제주 실시간 SMP | 15분 |
+| `research.smp_weighted_avg` | SMP 일·월·연 가중평균 | - |
+| `research.weather_asos` | 기상청 ASOS 관측 | 1시간 |
+| `research.demand_5min` | 전국 전력수요 | 5분 |
+| `research.gen_mix_5min` | 발전원별 발전량 (KPX) | 5분 |
+| `research.jeju_supply_demand` · `jeju_demand_hourly` · `jeju_generation_mix` | 제주 수급·수요·연료원별 거래량 | 5분·1시간·월 |
+| `research.oil_hourly` | 브렌트·WTI | 1시간 |
+| `research.substations` · `power_lines` · `kepco_grid` | 변전소·송전선로·배전망 | - |
+| `research.heat_demand` · `aws_obs_daily` | 열수요·AWS 일별 관측 | - |
+
+- 시간은 모두 KST, **구간 시작** 기준이다. 예를 들어 `13:00` 은 13:00~14:00 의 값이다.
+- 발전량 시간 보정은 `v_generation_hourly` 한 곳에서만 한다. `research.generation` 은 그 위에 있어 따로 보정할 필요가 없다.
+- 일부 테이블은 FDW 라 실제 데이터는 demand DB 나 Energy-hub DB 에 있다. 조회 방법은 똑같다.
+
+---
+
+## 개발
+
+```bash
+uv sync                 # 의존성
+uv run pytest           # 테스트 (CI: .github/workflows/ci.yml)
+```
+
+호스트에서 수집기를 직접 돌릴 때는 `.env` 가 필요하다. DB 주소는 `resolve_db_url()` 이 컨테이너 호스트명(`pv-db`)을 `localhost:5436` 으로 바꿔 준다.
+
+```bash
+uv run python -m pipeline.fetch_data.pv.nambu_backfill --start 20260101 --end 20260131
+```
+
+### 디렉터리
+
+```
+pipeline/
+  fetch_data/        수집기. 소스별 폴더 (pv, gen, komipo, smp, weather, demand, jeju, oil, ...)
+    common/          DB 주소·generation 적재·Slack 알림·로거 공용 코드
+  prefect_flows/     flow 래퍼와 deploy.py (일정 정본)
+  tests/
+ops/
+  docker/            운영 compose·Dockerfile
+  systemd/ scripts/  부팅 복구, DB 백업·복원, 일회성 도구
+  sql/               research 스키마·FDW 정의, 마이그레이션 기록
+llm/                 LibreChat + MCP 자연어 조회 서비스 (별도 compose)
+docs/                런북·ADR·GitBook 원고
+data/                운영 서버가 실제로 쓰는 데이터 폴더 (커밋 안 함)
+```
+
+- `@flow` 는 `pipeline/prefect_flows/` 에만 둔다. 수집기는 `run(...)` 하나를 노출한다.
+- 수집기 파일명은 역할로 끝난다: `*_collect`(정기 수집), `*_backfill`(과거분), `*_transform`(형태 변환).
+- 발전량은 `plants`/`generation` 코어 테이블에 바로 쓴다 (`pipeline/fetch_data/common/generation_core.py`). 처음 보는 설비는 자동으로 만들지 않고 멈춘다.
+- 새 데이터 소스를 붙일 때는 [NEW_SOURCE_PLAYBOOK](docs/NEW_SOURCE_PLAYBOOK.md) 을 따른다.
+
+### 환경 변수 (`.env`)
 
 | 변수 | 용도 |
 |---|---|
-| `LOCAL_DB_URL` / `PV_DATABASE_URL` / `DB_URL` | PostgreSQL 접속 (호스트/컨테이너) |
+| `PV_DATABASE_URL` · `LOCAL_DB_URL` · `DB_URL` | pv DB 접속 (컨테이너용·호스트용) |
 | `PREFECT_API_URL` | Prefect 서버 |
-| `NAMBU_API_KEY` | 공공데이터포털(남부발전/기상) 키 |
-| `NAMDONG_WIND_KEY` | 남동 풍력 공공API 키 |
-| `SLACK_WEBHOOK_URL` | Slack 알림 |
-| `SMP_LEGACY_DB_URL` | SMP 개인 DB 백업(미설정 시 skip) |
-| `NAMDONG_*` | 남동 수집 파라미터(시작일·org·hoki·출력경로) |
+| `NAMBU_API_KEY` | 공공데이터포털 (남부발전·기상) |
+| `NAMDONG_WIND_KEY` · `KOWEPO_API_KEY` · `KOMIPO_API_KEY` · `NAMBU_PWRGENTRAN_KEY` | 발전사별 API 키 |
+| `SLACK_WEBHOOK_URL` | 실패 알림 |
+| `SMP_LEGACY_DB_URL` | SMP 개인 DB 백업 (없으면 건너뜀) |
 
----
+### 더 읽을 문서
 
-## 트러블슈팅
-
-1. **호스트에서 `pv-db` DNS를 못 찾음** → 스크립트에 `--db-url`을 `localhost:5436`으로 지정 (또는 `resolve_db_url`이 자동 전환).
-3. **Prefect 배포는 됐는데 실행 안 됨** → `docker logs -f pv-pipeline-worker`로 워커가 `pv-pool` 구독 중인지 확인.
-4. **koenergy.kr SSL 오류** → 중간 인증서 누락 사이트로, 수집기가 `get_koen_ssl_context`로 체인을 보충합니다.
-5. **코드/스케줄 변경 반영** → `make rebuild` (flow는 `pv-pipeline:latest` 이미지로 실행되므로 재빌드 필요).
-
-자세한 아키텍처는 `ARCHITECTURE.md` 참고.
+- [ARCHITECTURE](docs/ARCHITECTURE.md): 수집·적재 흐름 상세
+- [iSCSI·Docker 복구 런북](docs/ISCSI_DOCKER_RECOVERY.md): 디스크·DB 장애 대응
+- [ADR](docs/adr/): 굵직한 설계 결정 기록

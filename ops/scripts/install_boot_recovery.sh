@@ -67,7 +67,7 @@ FSTAB_BACKUP="/etc/fstab.energy-data-pipeline.$(date +%Y%m%d%H%M%S).bak"
 trap 'rm -f "${FSTAB_TMP}"' EXIT
 
 test -f "${UNIT_SOURCE}"
-test -f /mnt/nvme/weather-pipeline/docker/docker-compose.yml
+test -f /home/dlwhdtmd/energy-pipeline/docker-compose.yml
 test -f /mnt/iscsi/postgres/demand-postgres/PG_VERSION
 test -f /mnt/iscsi-renewable/postgres/pv-data-postgres/PG_VERSION
 

@@ -1,9 +1,10 @@
 # Energy-Data-pipeline Makefile
-# 실제 운영: ops/docker/docker-compose.yml 사용
+# 운영 compose 는 코드 없는 배포 폴더(DEPLOY_DIR)의 사본이다. README '배포' 참고.
 
-COMPOSE = docker compose -f ops/docker/docker-compose.yml
+DEPLOY_DIR ?= $(HOME)/energy-pipeline
+COMPOSE = docker compose --project-directory $(DEPLOY_DIR) -f $(DEPLOY_DIR)/docker-compose.yml
 
-.PHONY: up down logs logs-worker rebuild deploy ps ui db
+.PHONY: up down logs logs-worker pull deploy sync-compose ps ui db
 
 ## 스택 시작
 up:
@@ -21,12 +22,16 @@ logs:
 logs-worker:
 	$(COMPOSE) logs -f pv-worker
 
-## pv-pipeline 이미지 재빌드 + 배포 재등록
-rebuild:
-	$(COMPOSE) build pv-deployer
-	$(COMPOSE) up pv-deployer --no-deps
+## GHCR 새 이미지 받기 + 반영 (일정 재등록 포함)
+pull:
+	$(COMPOSE) pull
+	$(COMPOSE) up -d
 
-## 배포만 재등록 (이미지 재빌드 없이)
+## 저장소 compose 를 배포 폴더로 복사 (compose 를 고쳤을 때)
+sync-compose:
+	cp ops/docker/docker-compose.yml $(DEPLOY_DIR)/docker-compose.yml
+
+## 일정만 재등록 (이미지 그대로)
 deploy:
 	$(COMPOSE) up pv-deployer --no-deps
 

@@ -71,12 +71,15 @@ def test_fstab_renderer_rejects_missing_uuid(tmp_path):
     assert "expected exactly one entry for each iSCSI UUID" in result.stderr
 
 
-def test_service_always_attempts_both_cleanup_commands():
+def test_service_runs_single_compose_from_deploy_dir():
+    """pv·demand DB 가 한 compose 에 있으므로 시작·정리 모두 한 번이면 된다."""
     unit = UNIT.read_text(encoding="utf-8")
     assert "ExecStop=" not in unit
+    assert "weather-pipeline" not in unit
+    starts = [l for l in unit.splitlines() if l.startswith("ExecStart=")]
+    assert starts == ["ExecStart=/usr/bin/docker compose up -d"]
     cleanup = next(line for line in unit.splitlines() if line.startswith("ExecStopPost="))
-    assert cleanup.count("/usr/bin/docker compose") == 2
-    assert cleanup.count(" &") == 2
+    assert cleanup == "ExecStopPost=-/usr/bin/docker compose stop"
 
 
 def test_service_retries_when_iscsi_mounts_are_late():

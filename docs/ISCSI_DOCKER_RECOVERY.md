@@ -14,17 +14,15 @@
 | PV DB iSCSI 경로 | `default-target`, LUN 2 |
 | PV DB LUN serial | `c2629f0b-dc4a-4ec1-8eee-d40e7011c36e` |
 | PV DB LUN WWN | `6001405c2629f0bddc4ad4ec1d8eeedd` |
-| 운영 compose | `docker/docker-compose.yml` |
+| 운영 compose | `/home/dlwhdtmd/energy-pipeline/docker-compose.yml` (저장소 `ops/docker/docker-compose.yml` 의 사본) |
 | 운영 DB 컨테이너 | `pv-data-postgres` (`pv-db`) |
 | 운영 DB 데이터 | `/mnt/iscsi-renewable/postgres/pv-data-postgres` |
 | 수급 DB 마운트 | `/mnt/iscsi` |
 | 수급 DB 파일시스템 UUID | `a85a78d5-555f-4783-bf3a-e93088a03b55` |
-| 수급 DB compose | `/mnt/nvme/weather-pipeline/docker/docker-compose.yml` |
+| 수급 DB compose | 운영 compose 와 같은 파일 (`demand-db` 서비스, 2026-12 이관) |
 | 수급 DB 컨테이너 | `demand-postgres` (`demand-db`) |
 | 수급 DB 데이터 | `/mnt/iscsi/postgres/demand-postgres` |
 
-루트의 `docker-compose.yml`은 과거 스택이다. `pv-main-db`를 사용하는 이
-파일은 복구에 사용하지 않는다.
 
 ## 2026-08-04 진단 결과
 
@@ -124,9 +122,7 @@
 6. 최종 재시작 후 22:00의 전국수요, 제주 실시간, 제주 DB 동기화 예약 run이
    모두 `Completed`됐다. DB 최신값은 전국수요 21:55, 제주수급 21:50이다.
 
-실제 전원 재부팅 검증은 운영 점검 시간에 수행한다. 과거 `weather-pipeline`의
-Prefect server/worker는 중복 수집을 막기 위해 시작하지 않고 `demand-db`만
-사용한다.
+실제 전원 재부팅 검증은 운영 점검 시간에 수행한다.
 
 ## 2026-08-04 데이터 누락 복구 결과
 
@@ -288,11 +284,11 @@ test -f /mnt/iscsi-renewable/postgres/pv-data-postgres/PG_VERSION
 
 ```bash
 cd /mnt/nvme/Energy-Data-pipeline
-docker compose -f docker/docker-compose.yml up -d
-docker compose -f docker/docker-compose.yml ps
-docker compose -f docker/docker-compose.yml exec -T pv-db \
+docker compose -f /home/dlwhdtmd/energy-pipeline/docker-compose.yml up -d
+docker compose -f /home/dlwhdtmd/energy-pipeline/docker-compose.yml ps
+docker compose -f /home/dlwhdtmd/energy-pipeline/docker-compose.yml exec -T pv-db \
   pg_isready -U pv -d pv
-docker compose -f docker/docker-compose.yml exec -T pv-db \
+docker compose -f /home/dlwhdtmd/energy-pipeline/docker-compose.yml exec -T pv-db \
   psql -U pv -d pv -c 'SELECT current_timestamp;'
 ```
 
@@ -300,8 +296,8 @@ DB가 healthy가 된 뒤 Prefect와 Grafana 상태를 확인한다. 장애 원�
 명령으로 충분하다.
 
 ```bash
-docker compose -f docker/docker-compose.yml logs --tail=100 pv-db
-docker compose -f docker/docker-compose.yml ps
+docker compose -f /home/dlwhdtmd/energy-pipeline/docker-compose.yml logs --tail=100 pv-db
+docker compose -f /home/dlwhdtmd/energy-pipeline/docker-compose.yml ps
 ```
 
 새 portal과 DB가 정상임을 확인한 뒤에만 옛 portal 레코드를 삭제한다.
@@ -321,15 +317,14 @@ sudo umount /mnt/iscsi
 findmnt -rn -S /dev/sdb
 sudo e2fsck -pf /dev/disk/by-uuid/a85a78d5-555f-4783-bf3a-e93088a03b55
 sudo mount /mnt/iscsi
-docker compose -f /mnt/nvme/weather-pipeline/docker/docker-compose.yml up -d demand-db
+docker compose -f /home/dlwhdtmd/energy-pipeline/docker-compose.yml up -d demand-db
 docker inspect demand-postgres --format '{{.State.Status}} {{.State.Health.Status}}'
 docker exec demand-postgres pg_isready -U demand -d demand
 ```
 
 `findmnt`가 출력되면 아직 마운트된 상태이므로 `e2fsck`를 실행하지 않는다.
-이 compose와 PV compose의 프로젝트명이 모두 `docker`로 표시되므로
-`--remove-orphans`는 사용하지 않는다. 과거 weather Prefect 스택 전체가 아니라
-`demand-db`만 시작해야 중복 수집을 피할 수 있다.
+`--remove-orphans`는 사용하지 않는다. energy-hub 등 다른 스택 컨테이너를
+지울 수 있다.
 
 ## 재부팅 후 자동 복구 설정
 
@@ -374,32 +369,8 @@ sudo findmnt --verify --verbose
 
 `/etc/systemd/system/energy-data-pipeline.service`를 다음 내용으로 만든다.
 
-```ini
-[Unit]
-Description=Energy data pipeline Docker stack
-Wants=network-online.target open-iscsi.service remote-fs.target mnt-iscsi.automount mnt-iscsi\x2drenewable.automount
-After=network-online.target open-iscsi.service remote-fs.target docker.service mnt-iscsi.automount mnt-iscsi\x2drenewable.automount
-After=mnt-iscsi.mount mnt-iscsi\x2drenewable.mount
-Requires=docker.service
-StartLimitIntervalSec=0
+내용은 저장소의 `ops/systemd/energy-data-pipeline.service` 가 정본이다. 복사본을 문서에 두지 않는다.
 
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-WorkingDirectory=/mnt/nvme/Energy-Data-pipeline
-ExecStartPre=/usr/bin/test -f /mnt/iscsi/postgres/demand-postgres/PG_VERSION
-ExecStartPre=/usr/bin/test -f /mnt/iscsi-renewable/postgres/pv-data-postgres/PG_VERSION
-ExecStart=/usr/bin/docker compose -f /mnt/nvme/weather-pipeline/docker/docker-compose.yml up -d demand-db
-ExecStart=/usr/bin/docker compose -f docker/docker-compose.yml up -d
-ExecStopPost=-/bin/sh -c '/usr/bin/docker compose -f docker/docker-compose.yml stop & /usr/bin/docker compose -f /mnt/nvme/weather-pipeline/docker/docker-compose.yml stop demand-db & wait'
-Restart=on-failure
-RestartSec=30
-TimeoutStartSec=180
-TimeoutStopSec=180
-
-[Install]
-WantedBy=multi-user.target
-```
 
 ```bash
 sudo systemctl daemon-reload
@@ -430,8 +401,8 @@ sudo systemctl restart energy-data-pipeline.service
 | 파일시스템 | `journalctl -k -b | grep -Ei 'iscsi|I/O error|EXT4-fs|read-only'` | DB 정지, unmount, 스냅샷 후 `e2fsck` |
 | 마운트 | `findmnt -T /mnt/iscsi-renewable` | `/etc/fstab`, UUID, mount unit 확인 |
 | DB 디렉터리 | `test -f /mnt/iscsi-renewable/postgres/pv-data-postgres/PG_VERSION` | 잘못된 LUN/빈 bind 경로 여부 확인 |
-| Docker DB | `docker compose -f docker/docker-compose.yml ps` | `logs --tail=100 pv-db` 확인 |
-| PostgreSQL | `docker compose -f docker/docker-compose.yml exec -T pv-db pg_isready -U pv -d pv` | PostgreSQL 로그와 파일 권한 확인 |
+| Docker DB | `docker compose -f /home/dlwhdtmd/energy-pipeline/docker-compose.yml ps` | `logs --tail=100 pv-db` 확인 |
+| PostgreSQL | `docker compose -f /home/dlwhdtmd/energy-pipeline/docker-compose.yml exec -T pv-db pg_isready -U pv -d pv` | PostgreSQL 로그와 파일 권한 확인 |
 | 수급 DB 마운트 | `findmnt -T /mnt/iscsi` | UUID `a85a78d5-...`와 `rw` 여부 확인 |
 | 수급 DB | `docker inspect demand-postgres` | `demand-db` 시작 후 health/log 확인 |
 

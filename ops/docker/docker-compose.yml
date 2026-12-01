@@ -54,6 +54,32 @@ services:
       - pv-network
 
   # ==============================
+  # Demand DB (전력수급·발전원 구성·제주 수급)
+  # ==============================
+  # 2026-12 weather-pipeline 저장소에서 이관. 서비스명(demand-db)·컨테이너명·데이터 경로를
+  # 그대로 둬서 기존 컨테이너를 이어받는다. flow 는 demand-postgres:5432 로,
+  # energy-hub-db 는 prefect-new 네트워크로, pv-db 는 FDW 로 접근한다.
+  demand-db:
+    image: postgres:14
+    container_name: demand-postgres
+    environment:
+      - POSTGRES_USER=demand
+      - POSTGRES_PASSWORD=demand
+      - POSTGRES_DB=demand
+    volumes:
+      - /mnt/iscsi/postgres/demand-postgres:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demand"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - prefect-new
+      - pv-network
+
+  # ==============================
   # Prefect Server (PV 전용)
   # ==============================
   pv-prefect-server:
@@ -156,3 +182,9 @@ networks:
   pv-network:
     driver: bridge
     name: pv-pipeline-network
+  # demand-postgres 전용망. 이름은 옛 weather-pipeline 시절 그대로다 — energy-hub 와
+  # flow 컨테이너(deploy.py)가 이 이름으로 붙는다. 키(prefect-new)도 기존 네트워크의
+  # compose 라벨과 같아야 compose 가 새로 만들지 않고 이어받는다.
+  prefect-new:
+    driver: bridge
+    name: weather-pipeline_prefect-new

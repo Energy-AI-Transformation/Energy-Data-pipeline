@@ -11,8 +11,8 @@ The codebase and all comments/docs are primarily in Korean.
 ## Build & Run Commands
 
 ```bash
-# Start all services (PostgreSQL, Prefect server/worker, deployer)
-docker compose -f ops/docker/docker-compose.yml up -d --build
+# 운영 배포: main 푸시 → Actions 가 GHCR 이미지 빌드 → 서버에서 pull (README '배포')
+cd ~/energy-pipeline && docker compose pull && docker compose up -d   # = make pull
 
 # Install dependencies locally with uv
 uv sync
@@ -55,8 +55,9 @@ Three independent data pipelines, each on its own schedule:
 
 ### Network Topology
 
-운영 스택은 `ops/docker/docker-compose.yml` 하나다. Prefect 서버·워커·DB 를
-모두 포함하며 `pv-pipeline-network` 브리지 네트워크를 만든다. (과거 루트에 있던
+운영 스택은 `ops/docker/docker-compose.yml` 하나다 (서버는 `~/energy-pipeline/` 의 사본으로 실행).
+Prefect 서버·워커·pv DB·demand DB(2026-12 weather-pipeline 에서 이관)를 모두 포함하며
+`pv-pipeline-network` 와 `weather-pipeline_prefect-new`(이름만 옛것, energy-hub 가 사용) 네트워크를 쓴다. (과거 루트에 있던
 docker-compose.yml 은 외부 Prefect 네트워크를 쓰는 구 스택이었고 2026-08 에 제거했다.)
 
 ### Key Services (ops/docker/docker-compose.yml)
@@ -64,6 +65,7 @@ docker-compose.yml 은 외부 Prefect 네트워크를 쓰는 구 스택이었고
 | Service | Container | Port | Purpose |
 |---------|-----------|------|---------|
 | pv-db | pv-data-postgres | 5436 | PV data storage (iSCSI) |
+| demand-db | demand-postgres | 5433 | 수요·발전원 구성·제주 수급 (iSCSI) |
 | pv-prefect-server | pv-prefect-server | 4400 | Prefect API/UI |
 | pv-worker | pv-pipeline-worker | - | Prefect docker worker |
 | pv-deployer | pv-deployer | - | One-shot deployment registrar |
