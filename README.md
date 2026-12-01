@@ -66,8 +66,8 @@ docker compose up -d        # pv-deployer 가 다시 돌며 일정을 재등록�
 
 ### LibreChat (연구원 자연어 조회)
 
-수집 파이프라인과 같은 방식이다. `energy-mcp` 이미지는 main 푸시 때
-`ghcr.io/energy-ai-transformation/energy-mcp` 로 빌드되고, 서버는 `~/librechat/` 에서 받기만 한다.
+수집 파이프라인과 같은 방식이다. main 푸시 때 이미지 3개가 GHCR 로 빌드되고
+(`energy-mcp`, `energy-librechat`, `energy-llm-nginx`), 서버는 `~/librechat/` 에서 받기만 한다.
 
 ```bash
 cd ~/librechat
@@ -75,9 +75,9 @@ docker compose pull && docker compose up -d
 ```
 
 - 접속은 **Tailscale 주소에서만** 열린다(`100.127.20.105:8099`, CSV `:8098`). 연구원은 authkey 로 tailnet 에 합류한 뒤 접속한다. 절차는 `ops/tailscale/`.
-- `~/librechat/` 에 두는 것: `compose.yml`, `nginx.conf`, `librechat.yaml`, `skills/` (모두 저장소 `llm/librechat/` 의 사본)과 env 파일 `.env`(DEMO_RO_PW), `librechat.env`(OpenAI 키), `mcp.env`, `weather.env`. env 파일은 권한 600.
+- `~/librechat/` 에 두는 것: `compose.yml`(저장소 `llm/librechat/compose.yml` 사본)과 env 파일 `.env`(DEMO_RO_PW), `librechat.env`(OpenAI 키), `mcp.env`, `weather.env`. env 파일은 권한 600. nginx.conf·librechat.yaml·skills 는 이미지에 들어 있다.
 - 연구원 계정·대화는 docker 볼륨 `librechat-direct-ip_mongo-data` 에 있다. 지우지 않는다. **이 볼륨을 쓰는 다른 mongo 컨테이너(옛 8109 스택의 `librechat-direct-ip-mongo`)가 떠 있으면 먼저 내린다.** 한 볼륨에 mongod 두 개가 붙으면 계정 데이터가 깨진다. 확인: `docker ps --filter volume=librechat-direct-ip_mongo-data`
-- GitBook 문서(`describe_data` 가 읽는 카탈로그)는 이미지 안에 들어간다. 문서를 고치면 main 에 푸시하고 위 명령을 다시 돌린다.
+- 설정(nginx.conf, librechat.yaml, skills)과 GitBook 문서(`describe_data` 카탈로그)를 고치면 main 에 푸시하고 위 명령을 다시 돌린다.
 
 ### 서버 처음 세팅
 

@@ -18,6 +18,10 @@ jobs:
             file: ops/docker/Dockerfile
           - image: energy-mcp
             file: llm/librechat/mcp.Dockerfile
+          - image: energy-librechat
+            file: llm/librechat/librechat.Dockerfile
+          - image: energy-llm-nginx
+            file: llm/librechat/nginx.Dockerfile
     steps:
       - uses: actions/checkout@v4
       - uses: docker/login-action@v3

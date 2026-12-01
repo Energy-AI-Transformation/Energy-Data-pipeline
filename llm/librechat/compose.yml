@@ -2,11 +2,12 @@
 # (2026-10-06~21 에는 계획기+브라우저 승인 방식 workflow 모드였다. 필요하면 ENERGY_MCP_MODE 를 되돌린다)
 # (로컬 Qwen 스택은 2026-08-21 제거 — GPU/CUDA 복구 시 git 역사에서 복원)
 #
-# 운영 배포 (서버에 코드 없음): ~/librechat/ 에 이 파일과 nginx.conf, librechat.yaml,
-# skills/, env 파일(.env, librechat.env, mcp.env, weather.env)을 두고
+# 운영 배포 (서버에 코드 없음): ~/librechat/ 에 이 파일과 env 파일(.env, librechat.env,
+# mcp.env, weather.env)만 두고
 #   cd ~/librechat && docker compose pull && docker compose up -d
-# energy-mcp 이미지는 main 푸시 때 GitHub Actions 가 GHCR 로 빌드한다
-# (.github/workflows/docker-publish.yml). 설정 파일을 저장소에서 고쳤다면 ~/librechat/ 로 다시 복사한다.
+# 우리 이미지 3개(energy-mcp, energy-librechat, energy-llm-nginx)는 main 푸시 때 GitHub Actions 가
+# GHCR 로 빌드한다(.github/workflows/docker-publish.yml). nginx.conf·librechat.yaml·skills·GitBook
+# 문서는 이미지 안에 들어가므로, 고치면 main 에 푸시하고 pull 하면 된다.
 #   브라우저: http://<tailnet-IP>:8099  (Tailscale 연결 후 직접 가입)
 #
 # 외부 입구는 nginx 하나다: 8099(UI) / 8098(CSV). 내부 서비스는 포트 미공개.
@@ -24,10 +25,8 @@ name: llm-demo
 
 services:
   nginx:
-    image: nginx:alpine
+    image: ghcr.io/energy-ai-transformation/energy-llm-nginx:latest   # nginx.conf 내장
     container_name: llm-demo-nginx
-    volumes:
-      - ./nginx.conf:/etc/nginx/nginx.conf:ro
     # Tailscale 주소에만 바인딩한다. 0.0.0.0 이면 사내 LAN 에서도 열려서
     # 가입을 열 수 없었다 — 문지기를 Tailscale 접속 권한 하나로 모은다.
     # 연구원은 관리자가 승인해 발급한 1회용 authkey(tag:researcher)로 합류하고,
@@ -108,7 +107,7 @@ services:
     restart: unless-stopped
 
   librechat:
-    image: ghcr.io/danny-avila/librechat:v0.8.7
+    image: ghcr.io/energy-ai-transformation/energy-librechat:latest   # 공식 v0.8.7 + librechat.yaml·skills 내장
     container_name: librechat
     depends_on:
       - mongodb
@@ -126,9 +125,6 @@ services:
       # `docker exec librechat npm run list-users` 로 대장과 가끔 대조한다.
       ALLOW_REGISTRATION: "true"
       DEPLOYMENT_SKILLS_DIR: /app/skill
-    volumes:
-      - ./librechat.yaml:/app/librechat.yaml:ro
-      - ./skills:/app/skill:ro
     networks:
       - pvnet
     restart: unless-stopped
