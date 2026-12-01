@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 from sqlalchemy import create_engine, text
@@ -41,12 +41,14 @@ logger = get_logger(__name__)
 OPERATOR = "namdong"
 SOURCE = "api"
 
-# 카테고리 -> generation.fuel_type
-FUEL_MAP: Dict[str, str] = {
-    "wind": "wind",
-    "ocean_hydro": "hydro",
-    "fuel_cell": "fuel_cell",
-    "thermal": "thermal",
+# 카테고리 -> plants.fuel_type 후보.
+# thermal 은 2026-10-21 에 coal/combined/biomass 로 재분류됐다 — 원천 CSV 는 여전히
+# 'thermal' 한 덩어리라 세 연료를 묶어서 찾는다.
+FUEL_MAP: Dict[str, Tuple[str, ...]] = {
+    "wind": ("wind",),
+    "ocean_hydro": ("hydro",),
+    "fuel_cell": ("fuel_cell",),
+    "thermal": ("coal", "combined", "biomass"),
 }
 
 UPSERT_GEN = text("""
@@ -57,15 +59,15 @@ UPSERT_GEN = text("""
 """)  # 충돌 시 gen_kwh 만 갱신. source 는 보존(기존 backfill 이력 유지, 신규 월만 'api' insert).
 
 
-def _plant_ids(conn, fuel: str, names) -> Dict[str, int]:
+def _plant_ids(conn, fuels: Tuple[str, ...], names) -> Dict[str, int]:
     """{plant_name: plant_id} 반환. 없는 설비가 있으면 만들지 않고 멈춘다."""
     id_map = dict(conn.execute(text(
-        "SELECT plant_name, plant_id FROM plants WHERE operator = :op AND fuel_type = :f"
-    ), {"op": OPERATOR, "f": fuel}).fetchall())
+        "SELECT plant_name, plant_id FROM plants WHERE operator = :op AND fuel_type = ANY(:f)"
+    ), {"op": OPERATOR, "f": list(fuels)}).fetchall())
     unknown = sorted(set(names) - id_map.keys())
     if unknown:
         raise RuntimeError(
-            f"[{fuel}] plants 에 없는 설비 {len(unknown)}종 — 자동 생성하지 않는다. "
+            f"[{'/'.join(fuels)}] plants 에 없는 설비 {len(unknown)}종 — 자동 생성하지 않는다. "
             f"확인 후 등록하고 다시 돌려라: {unknown[:10]}"
         )
     return id_map
@@ -75,7 +77,7 @@ def load_category(engine, category: str, out_dir: Path) -> int:
     """한 카테고리의 long CSV 를 코어에 적재. 적재(처리)한 generation 행수 반환."""
     if category not in FUEL_MAP:
         raise ValueError(f"알 수 없는 카테고리: {category} (가능: {list(FUEL_MAP)})")
-    fuel = FUEL_MAP[category]
+    fuels = FUEL_MAP[category]
     src_path = Path(out_dir) / f"{category}_long.parquet"
     if not src_path.exists():
         logger.warning(f"[{category}] {src_path} 없음 — 건너뜀")
@@ -88,7 +90,7 @@ def load_category(engine, category: str, out_dir: Path) -> int:
     df = df.dropna(subset=["timestamp"])
 
     with engine.begin() as conn:
-        id_map = _plant_ids(conn, fuel, df["plant_name"].unique())
+        id_map = _plant_ids(conn, fuels, df["plant_name"].unique())
         df["plant_id"] = df["plant_name"].map(id_map)
 
         unmapped = sorted(df.loc[df["plant_id"].isna(), "plant_name"].unique())
@@ -112,7 +114,7 @@ def load_category(engine, category: str, out_dir: Path) -> int:
         after = conn.execute(text("SELECT count(*) FROM generation")).scalar()
 
     logger.info(
-        f"[{category}->{fuel}] CSV {len(df):,}행 upsert | "
+        f"[{category}->{'/'.join(fuels)}] CSV {len(df):,}행 upsert | "
         f"generation 신규 {after - before:,} (총 {after:,})"
     )
     return len(df)

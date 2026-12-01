@@ -60,7 +60,11 @@ def latest_collected_month(category: str) -> Optional[date]:
     커서는 DB 다. 원본 CSV(gen_data_raw/)는 컨테이너 안에만 생겼다가
     auto_remove 로 사라져서 파일명을 커서로 쓰면 매달 0에서 다시 받는다.
     """
-    last = latest_generation_date(operator=OPERATOR, fuel_type=FUEL_MAP[category])
+    last = max(
+        (d for f in FUEL_MAP[category]
+         if (d := latest_generation_date(operator=OPERATOR, fuel_type=f))),
+        default=None,
+    )
     return date(last.year, last.month, 1) if last else None
 
 
