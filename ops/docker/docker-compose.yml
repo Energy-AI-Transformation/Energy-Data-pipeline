@@ -84,13 +84,16 @@ services:
 
   # 배포/등록용 컨테이너 (한 번 실행되었다가 종료됨)
   pv-deployer:
-    build:
-      context: ../..
-      dockerfile: ops/docker/Dockerfile
-    image: pv-pipeline:latest
+    # GitHub Actions(.github/workflows/docker-publish.yml)가 빌드해 GHCR 에 올린 이미지.
+    # 서버는 `docker compose pull && docker compose up -d` 만 한다.
+    image: ghcr.io/energy-ai-transformation/energy-data-pipeline:latest
     container_name: pv-deployer
+    # 서버(코드 없음)는 compose 옆 .env, 저장소 체크아웃은 루트 .env 를 쓴다.
     env_file:
-      - ../../.env
+      - path: .env
+        required: false
+      - path: ../../.env
+        required: false
     environment:
       - PREFECT_API_URL=http://pv-prefect-server:4200/api
       - PV_DATABASE_URL=postgresql+psycopg2://pv:pv@pv-db:5432/pv
@@ -114,8 +117,12 @@ services:
   pv-worker:
     image: prefecthq/prefect:2-python3.10
     container_name: pv-pipeline-worker
+    # 서버(코드 없음)는 compose 옆 .env, 저장소 체크아웃은 루트 .env 를 쓴다.
     env_file:
-      - ../../.env
+      - path: .env
+        required: false
+      - path: ../../.env
+        required: false
     environment:
       - PREFECT_API_URL=http://pv-prefect-server:4200/api
       - PREFECT_WORK_POOL=pv-pool

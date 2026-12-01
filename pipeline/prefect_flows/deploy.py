@@ -59,7 +59,7 @@ os.environ.setdefault("PREFECT_API_URL", PREFECT_API_URL)
 def get_job_variables():
     """Docker work pool job variables를 반환합니다."""
     return {
-        "image": "pv-pipeline:latest",
+        "image": "ghcr.io/energy-ai-transformation/energy-data-pipeline:latest",
         "image_pull_policy": "Never",
         "auto_remove": True,
         "env": {
@@ -115,7 +115,7 @@ async def ensure_work_pool(pool_name: str = "pv-pool") -> None:
 
     # 표준 Docker worker template + 기본값 설정
     base_job_template = DockerWorker.get_default_base_job_template()
-    base_job_template["variables"]["properties"]["image"]["default"] = "pv-pipeline:latest"
+    base_job_template["variables"]["properties"]["image"]["default"] = "ghcr.io/energy-ai-transformation/energy-data-pipeline:latest"
     base_job_template["variables"]["properties"]["image_pull_policy"]["default"] = "Never"
 
     async with get_client() as client:

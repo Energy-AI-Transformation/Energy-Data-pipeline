@@ -40,7 +40,7 @@ def test_unified_demand_deployment_registers_complete_contract(monkeypatch):
     assert schedule.cron == "*/10 * * * *"
     assert schedule.timezone == "Asia/Seoul"
     assert captured["job_variables"] == deploy.get_job_variables()
-    assert captured["job_variables"]["image"] == "pv-pipeline:latest"
+    assert captured["job_variables"]["image"] == "ghcr.io/energy-ai-transformation/energy-data-pipeline:latest"
     assert captured["applied"] is True
 
 
