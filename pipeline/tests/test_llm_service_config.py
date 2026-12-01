@@ -520,7 +520,8 @@ def test_compose_runs_from_code_free_deploy_folder():
     for name, service in CONFIG["services"].items():
         assert "build" not in service, name
         for volume in service.get("volumes", []):
-            src = volume.split(":", 1)[0]
-            assert src in named or src.startswith(("./", "/mnt/")), (name, src)
+            src = volume["source"] if isinstance(volume, dict) else volume.split(":", 1)[0]
+            # 호스트 절대경로는 NAS 기상 데이터만 허용한다. 저장소 체크아웃 경로는 안 된다.
+            assert src in named or src.startswith(("./", "/mnt/nvme/weather-data/")), (name, src)
     assert CONFIG["services"]["energy-mcp"]["image"].startswith("ghcr.io/")
     assert CONFIG["volumes"]["mongo-data"]["name"] == "librechat-direct-ip_mongo-data"
