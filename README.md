@@ -217,6 +217,8 @@ data/                운영 서버가 실제로 쓰는 데이터 폴더 (커밋 
 
 ### 환경 변수 (`.env`)
 
+운영 정본은 **`~/energy-pipeline/.env`** 하나다(권한 600). 서버의 저장소 루트 `.env` 는 이 파일을 가리키는 심볼릭 링크라서, 컨테이너와 호스트에서 돌리는 수집기가 같은 값을 읽는다. 키를 바꿀 때는 정본만 고치고 `docker compose up -d` 를 한다. 백업 사본은 LUN 의 `/mnt/iscsi/backup/secrets/` 에 둔다. 개발 PC 는 운영 키를 복사하지 말고 자기 `.env` 를 따로 쓴다.
+
 | 변수 | 용도 |
 |---|---|
 | `PV_DATABASE_URL` · `LOCAL_DB_URL` · `DB_URL` | pv DB 접속 (컨테이너용·호스트용) |

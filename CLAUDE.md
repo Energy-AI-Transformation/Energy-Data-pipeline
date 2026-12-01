@@ -82,6 +82,8 @@ Slack 알림은 단일 경로다: `pipeline/fetch_data/common/notify.py` (수집
 
 ## Key Environment Variables
 
+운영 `.env` 정본은 `~/energy-pipeline/.env`(600). 서버의 저장소 루트 `.env` 는 그 심볼릭 링크다 — 두 파일로 갈라놓지 말 것. 백업은 `/mnt/iscsi/backup/secrets/`.
+
 - `DB_URL` / `LOCAL_DB_URL` / `PV_DATABASE_URL` - PostgreSQL connection string (multiple vars used in different contexts)
 - `PREFECT_API_URL` - Prefect server endpoint
 - `SERVICE_KEY` - Public data portal API key (URL-encoded)
