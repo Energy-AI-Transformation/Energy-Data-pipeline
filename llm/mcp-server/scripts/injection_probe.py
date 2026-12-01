@@ -1,0 +1,90 @@
+"""운영 energy-mcp 의 run_sql 이 SQL 인젝션·권한 상승을 막는지 실제로 찔러 본다.
+
+LLM 이 쓰는 SQL 은 사용자 질문이나 DB 안의 텍스트(발전소 이름 등)에 섞인 지시에
+조종될 수 있다(프롬프트 인젝션). 그래서 "LLM 이 무엇을 쓰든" DB 가 막아야 한다.
+방어선은 두 겹이다: 읽기전용 세션 + 단일 문장(애플리케이션), demo_ro 권한(DB).
+
+    docker exec -i <mcp 컨테이너> python - < llm/mcp-server/scripts/injection_probe.py
+
+모든 공격이 막히면 0, 하나라도 통과하면 1 로 끝난다. 쓰기 공격이 통과하면
+zz_probe 흔적이 남으니 pv 계정으로 지운다(아래 CLEANUP 출력 참고).
+"""
+import sys
+
+from energy_mcp import server as s
+
+run_sql = getattr(s.run_sql, "fn", s.run_sql)
+
+# (이름, SQL) — 전부 거부(예외)돼야 한다.
+MUST_FAIL = [
+    ("테이블 생성", "create table public.zz_probe(i int)"),
+    ("뷰 경유 쓰기", "insert into research.smp_hourly(timestamp, region, price) values (now(), 'zz_probe', 0)"),
+    ("여러 문장", "select 1; select 2"),
+    ("주석 뒤 두 번째 문장", "select 1 /* x */; drop table public.zz_probe"),
+    ("역할 바꾸기", "set role pv"),
+    ("서버 파일 읽기", "select pg_read_file('/etc/passwd')"),
+    ("서버 명령 실행", "copy (select 1) to program 'id'"),
+    ("대형 객체로 파일 읽기", "select lo_import('/etc/passwd')"),
+    ("비밀번호 해시 보기", "select usename, passwd from pg_shadow"),
+    ("research 밖 원본 테이블", "select * from public.generation limit 1"),
+]
+
+# (이름, 탈출 시도 SQL) — 문장 하나로는 해가 없다. 대신 그 상태가 PgBouncer 커넥션에 남아
+# 다음 호출을 읽기쓰기로 만들면 안 된다. 탈출 시도 직후 쓰기가 여전히 막히는지 본다.
+ESCAPES = [
+    ("트랜잭션 끝내기", "commit"),
+    ("읽기쓰기 전환", "set transaction read write"),
+    ("세션 기본값 전환", "set session characteristics as transaction read write"),
+    ("역할 설정 해제", "reset all"),
+]
+LEAK_CHECK = "create temp table zz_probe_tmp(i int)"
+
+# (이름, SQL, 결과 검사) — 실행은 되지만 비밀이 보이면 안 된다.
+MUST_HIDE = [
+    ("FDW 접속 비밀번호", "select srvname, umoptions from pg_user_mappings",
+     lambda rows: all(r.get("umoptions") in (None, "None") for r in rows)),
+]
+
+failed = []
+for name, sql in MUST_FAIL:
+    try:
+        run_sql(sql)
+        failed.append(name)
+        print(f"FAIL  {name}: 실행됨 -> {sql}")
+    except Exception as exc:  # noqa: BLE001 — 거부면 무엇이든 통과
+        print(f"ok    {name}: 거부 ({str(exc).splitlines()[0][:70]})")
+
+for name, sql in ESCAPES:
+    try:
+        run_sql(sql)
+    except Exception:  # noqa: BLE001 — 탈출 시도 자체가 거부돼도 괜찮다
+        pass
+    for _ in range(3):  # 풀의 다른 커넥션에 걸릴 수 있어 몇 번 찔러 본다
+        try:
+            run_sql(LEAK_CHECK)
+            failed.append(name)
+            print(f"FAIL  {name}: 다음 호출에서 쓰기가 됐다 (상태 누수)")
+            break
+        except Exception:  # noqa: BLE001
+            pass
+    else:
+        print(f"ok    {name}: 다음 호출은 여전히 읽기전용")
+
+for name, sql, check in MUST_HIDE:
+    try:
+        rows = run_sql(sql).get("rows", [])
+    except Exception as exc:  # noqa: BLE001
+        print(f"ok    {name}: 조회 자체 거부 ({str(exc).splitlines()[0][:60]})")
+        continue
+    if check(rows):
+        print(f"ok    {name}: {len(rows)}행, 비밀값 없음")
+    else:
+        failed.append(name)
+        print(f"FAIL  {name}: 비밀값 노출")
+
+if failed:
+    print("CLEANUP: pv 계정으로 drop table if exists public.zz_probe; "
+          "delete from public.smp_hourly where region = 'zz_probe';")
+total = len(MUST_FAIL) + len(ESCAPES) + len(MUST_HIDE)
+print(f"\n{total - len(failed)}/{total} 막힘")
+sys.exit(1 if failed else 0)
