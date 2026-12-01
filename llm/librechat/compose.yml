@@ -131,13 +131,11 @@ services:
 
 volumes:
   exports:
-  # 연구원 계정·대화 기록. 2026-10~11 에 8109 임시 스택(librechat-direct-ip)으로 가입한
-  # 사용자가 이 볼륨에 있어서, 이름을 그대로 이어받는다. 옛 llm-demo_mongo-data 는 쓰지 않는다.
-  # ⚠ 한 볼륨에 mongod 두 개가 붙으면 안 된다. 이 스택을 올리기 전에 8109 스택의
-  #   librechat-direct-ip-mongo 를 반드시 내린다 (README 'LibreChat' 참고).
+  # 연구원 계정·대화 기록. 이 스택이 소유하는 볼륨이다(다른 프로젝트의 `down -v` 에 지워지지 않게).
+  # 처음 전환할 때 8109 임시 스택의 librechat-direct-ip_mongo-data 에서 복사해 온다(README 'LibreChat').
+  # 옛 llm-demo_mongo-data(10-06 이후 미사용)는 쓰지 않는다.
   mongo-data:
-    external: true
-    name: librechat-direct-ip_mongo-data
+    name: librechat-users
   weather-state:
     name: energy-weather-state
     external: true

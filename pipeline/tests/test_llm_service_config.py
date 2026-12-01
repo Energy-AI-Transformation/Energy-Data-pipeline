@@ -525,4 +525,7 @@ def test_compose_runs_from_code_free_deploy_folder():
             assert src in named or src.startswith("/mnt/nvme/weather-data/"), (name, src)
     for name in ("energy-mcp", "librechat", "nginx"):
         assert CONFIG["services"][name]["image"].startswith("ghcr.io/energy-ai-transformation/"), name
-    assert CONFIG["volumes"]["mongo-data"]["name"] == "librechat-direct-ip_mongo-data"
+    # 연구원 계정 볼륨은 이 스택 소유여야 한다. 다른 프로젝트 볼륨을 external 로 빌리면
+    # 그 프로젝트의 `docker compose down -v` 한 번에 계정이 지워진다.
+    mongo = CONFIG["volumes"]["mongo-data"]
+    assert mongo["name"] == "librechat-users" and not mongo.get("external")

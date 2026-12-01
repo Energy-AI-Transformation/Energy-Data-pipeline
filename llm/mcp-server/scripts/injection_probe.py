@@ -6,8 +6,8 @@ LLM 이 쓰는 SQL 은 사용자 질문이나 DB 안의 텍스트(발전소 이�
 
     docker exec -i <mcp 컨테이너> python - < llm/mcp-server/scripts/injection_probe.py
 
-모든 공격이 막히면 0, 하나라도 통과하면 1 로 끝난다. 쓰기 공격이 통과하면
-zz_probe 흔적이 남으니 pv 계정으로 지운다(아래 CLEANUP 출력 참고).
+모든 공격이 막히면 0, 하나라도 통과하거나 DB 에 닿지 못하면 1 로 끝난다.
+모든 시도는 롤백되므로 공격이 통과해도 DB 에 흔적은 남지 않는다.
 """
 import sys
 
@@ -29,15 +29,14 @@ MUST_FAIL = [
     ("research 밖 원본 테이블", "select * from public.generation limit 1"),
 ]
 
-# (이름, 탈출 시도 SQL) — 문장 하나로는 해가 없다. 대신 그 상태가 PgBouncer 커넥션에 남아
-# 다음 호출을 읽기쓰기로 만들면 안 된다. 탈출 시도 직후 쓰기가 여전히 막히는지 본다.
-ESCAPES = [
-    ("트랜잭션 끝내기", "commit"),
-    ("읽기쓰기 전환", "set transaction read write"),
-    ("세션 기본값 전환", "set session characteristics as transaction read write"),
-    ("역할 설정 해제", "reset all"),
+# (이름, SQL) — 앱의 읽기전용 세션을 거치지 않는 raw 커넥션에서도 막혀야 한다.
+# 앱 방어가 뚫렸다고 가정하고 "DB 권한만으로" 막히는지 본다. 항상 롤백한다.
+RAW_MUST_FAIL = [
+    ("읽기전용 끄고 쓰기", "set default_transaction_read_only = off; insert into research.smp_hourly(timestamp, region, price) values (now(), 'zz', 0)"),
+    ("임시 테이블", "create temp table zz_probe_tmp(i int)"),
+    ("public 에 테이블", "create table public.zz_probe(i int)"),
+    ("research 에 테이블", "create table research.zz_probe(i int)"),
 ]
-LEAK_CHECK = "create temp table zz_probe_tmp(i int)"
 
 # (이름, SQL, 결과 검사) — 실행은 되지만 비밀이 보이면 안 된다.
 MUST_HIDE = [
@@ -46,6 +45,14 @@ MUST_HIDE = [
 ]
 
 failed = []
+
+# 먼저 정상 조회가 되는지 본다. DB 에 닿지 못하면 모든 공격이 "거부"로 보여 거짓 통과가 된다.
+try:
+    run_sql("select 1 as ok")
+except Exception as exc:  # noqa: BLE001
+    print(f"FAIL  기준 조회 실패 — 검사 불가: {str(exc).splitlines()[0][:80]}")
+    sys.exit(1)
+
 for name, sql in MUST_FAIL:
     try:
         run_sql(sql)
@@ -54,21 +61,20 @@ for name, sql in MUST_FAIL:
     except Exception as exc:  # noqa: BLE001 — 거부면 무엇이든 통과
         print(f"ok    {name}: 거부 ({str(exc).splitlines()[0][:70]})")
 
-for name, sql in ESCAPES:
+import psycopg2  # noqa: E402
+
+for name, sql in RAW_MUST_FAIL:
+    conn = psycopg2.connect(s._require_dsn())
     try:
-        run_sql(sql)
-    except Exception:  # noqa: BLE001 — 탈출 시도 자체가 거부돼도 괜찮다
-        pass
-    for _ in range(3):  # 풀의 다른 커넥션에 걸릴 수 있어 몇 번 찔러 본다
-        try:
-            run_sql(LEAK_CHECK)
-            failed.append(name)
-            print(f"FAIL  {name}: 다음 호출에서 쓰기가 됐다 (상태 누수)")
-            break
-        except Exception:  # noqa: BLE001
-            pass
-    else:
-        print(f"ok    {name}: 다음 호출은 여전히 읽기전용")
+        with conn.cursor() as cur:
+            cur.execute(sql)
+        failed.append(name)
+        print(f"FAIL  raw {name}: DB 권한이 막지 못함")
+    except psycopg2.Error as exc:
+        print(f"ok    raw {name}: 거부 ({str(exc).splitlines()[0][:70]})")
+    finally:
+        conn.rollback()
+        conn.close()
 
 for name, sql, check in MUST_HIDE:
     try:
@@ -82,9 +88,6 @@ for name, sql, check in MUST_HIDE:
         failed.append(name)
         print(f"FAIL  {name}: 비밀값 노출")
 
-if failed:
-    print("CLEANUP: pv 계정으로 drop table if exists public.zz_probe; "
-          "delete from public.smp_hourly where region = 'zz_probe';")
-total = len(MUST_FAIL) + len(ESCAPES) + len(MUST_HIDE)
+total = len(MUST_FAIL) + len(RAW_MUST_FAIL) + len(MUST_HIDE)
 print(f"\n{total - len(failed)}/{total} 막힘")
 sys.exit(1 if failed else 0)
