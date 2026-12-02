@@ -44,7 +44,7 @@ services:
       # 적재본이 없으므로 수집 즉시 조회에 반영된다. sql/research/oil_fdw.sql 참조.
       - /mnt/nvme/Energy-Data-pipeline/data/oil:/oil-data:ro
     ports:
-      - "5436:5432"  # 호스트에서 localhost:5436으로 접속
+      - "0.0.0.0:5436:5432"  # IPv4 만 (IPv6 docker-proxy 는 출처가 172.x 로 바뀌어 pg_hba 를 우회). 외부 접근은 pg_hba 로 제한
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U pv"]
       interval: 5s
@@ -69,7 +69,7 @@ services:
     volumes:
       - /mnt/iscsi/postgres/demand-postgres:/var/lib/postgresql/data
     ports:
-      - "5433:5432"
+      - "0.0.0.0:5433:5432"  # IPv4 만, pg_hba 로 제한
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U demand"]
       interval: 5s
