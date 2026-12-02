@@ -8,7 +8,6 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import declarative_base
 
-DEFAULT_DEMAND_DB_URL = "postgresql+psycopg2://demand:demand@demand-postgres:5432/demand"
 BATCH_SIZE = 1000
 HOURLY_BATCH_SIZE = 3000
 
@@ -86,7 +85,7 @@ def get_demand_engine(db_url: str | None = None) -> Engine:
     """Create a synchronous engine for the dedicated demand database."""
     from sqlalchemy import create_engine
 
-    return create_engine(db_url or os.getenv("DEMAND_DB_URL", DEFAULT_DEMAND_DB_URL), echo=False)
+    return create_engine(db_url or os.environ["DEMAND_DB_URL"], echo=False)
 
 
 def get_last_5min_timestamp(engine: Engine) -> datetime | None:

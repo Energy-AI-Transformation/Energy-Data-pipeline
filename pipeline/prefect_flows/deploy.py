@@ -22,10 +22,8 @@ from prefect.utilities.importtools import import_object
 
 PREFECT_API_URL = os.getenv("PREFECT_API_URL", "http://pv-prefect-server:4200/api")
 DOCKER_NETWORK = os.getenv("PREFECT_DOCKER_NETWORK", "pv-pipeline-network")
-PV_DATABASE_URL = os.getenv(
-    "PV_DATABASE_URL",
-    "postgresql+psycopg2://pv:pv@pv-db:5432/pv"
-)
+# 비밀번호가 들어 있으므로 기본값을 두지 않는다 — 등록 시점(get_job_variables)에 검사
+PV_DATABASE_URL = os.getenv("PV_DATABASE_URL", "")
 
 NAMDONG_WIND_KEY = os.getenv("NAMDONG_WIND_KEY", "")
 SERVICE_KEY = os.getenv("SERVICE_KEY") or NAMDONG_WIND_KEY
@@ -47,7 +45,7 @@ if not NAMBU_API_KEY:
 # SMP 개인 DB 백업용(선택). 미설정 시 weekly 백업 flow가 자동 skip.
 SMP_LEGACY_DB_URL = os.getenv("SMP_LEGACY_DB_URL", "")
 # demand-postgres (제주 수급 → FDW 소비용). 컨테이너 내부 호스트명/포트.
-DEMAND_DB_URL = os.getenv("DEMAND_DB_URL", "postgresql+psycopg2://demand:demand@demand-postgres:5432/demand")
+DEMAND_DB_URL = os.getenv("DEMAND_DB_URL", "")
 
 os.environ.setdefault("PREFECT_API_URL", PREFECT_API_URL)
 
@@ -58,6 +56,9 @@ os.environ.setdefault("PREFECT_API_URL", PREFECT_API_URL)
 
 def get_job_variables():
     """Docker work pool job variables를 반환합니다."""
+    missing = [k for k, v in (("PV_DATABASE_URL", PV_DATABASE_URL), ("DEMAND_DB_URL", DEMAND_DB_URL)) if not v]
+    if missing:
+        raise RuntimeError(f".env 에 {', '.join(missing)} 가 없습니다 — 빈 DB URL 로 배포를 등록하지 않습니다")
     return {
         "image": "ghcr.io/energy-ai-transformation/energy-data-pipeline:latest",
         "image_pull_policy": "Never",

@@ -30,7 +30,7 @@ services:
     container_name: pv-data-postgres
     environment:
       - POSTGRES_USER=pv
-      - POSTGRES_PASSWORD=pv
+      - POSTGRES_PASSWORD=${DB_PASS:?.env 에 DB_PASS 필요}
       - POSTGRES_DB=pv
     volumes:
       - /mnt/iscsi-renewable/postgres/pv-data-postgres:/var/lib/postgresql/data
@@ -64,7 +64,7 @@ services:
     container_name: demand-postgres
     environment:
       - POSTGRES_USER=demand
-      - POSTGRES_PASSWORD=demand
+      - POSTGRES_PASSWORD=${DEMAND_DB_PASS:?.env 에 DEMAND_DB_PASS 필요}
       - POSTGRES_DB=demand
     volumes:
       - /mnt/iscsi/postgres/demand-postgres:/var/lib/postgresql/data
@@ -122,7 +122,6 @@ services:
         required: false
     environment:
       - PREFECT_API_URL=http://pv-prefect-server:4200/api
-      - PV_DATABASE_URL=postgresql+psycopg2://pv:pv@pv-db:5432/pv
       - TZ=Asia/Seoul
     working_dir: /app
     depends_on:
@@ -152,7 +151,6 @@ services:
     environment:
       - PREFECT_API_URL=http://pv-prefect-server:4200/api
       - PREFECT_WORK_POOL=pv-pool
-      - PV_DATABASE_URL=postgresql+psycopg2://pv:pv@pv-db:5432/pv
       - TZ=Asia/Seoul
     privileged: true
     volumes:
