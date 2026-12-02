@@ -13,6 +13,8 @@ def _unified_spec():
 def test_unified_demand_deployment_registers_complete_contract(monkeypatch):
     from pipeline.prefect_flows import deploy
 
+    monkeypatch.setattr(deploy, "PV_DATABASE_URL", "postgresql://pv:x@pv-db/pv")
+    monkeypatch.setattr(deploy, "DEMAND_DB_URL", "postgresql://demand:x@demand-postgres/demand")
     captured = {}
     flow = object()
 

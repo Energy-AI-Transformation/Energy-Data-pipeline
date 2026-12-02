@@ -19,8 +19,7 @@ from pipeline.fetch_data.common.logger import get_logger
 logger = get_logger(__name__)
 
 SUKUB_DIR = Path("/mnt/iscsi-renewable/jeju_data/sukub")
-# 호스트: localhost:5433 / 컨테이너: DEMAND_DB_URL 주입
-DEFAULT_DEMAND_DB_URL = "postgresql+psycopg2://demand:demand@localhost:5433/demand"
+# DB 접속은 DEMAND_DB_URL 필수 (호스트 실행이면 localhost:5433 으로 지정)
 
 _COLS = ["ts", "supply_mw", "demand_mw", "renewable_total_mw", "solar_mw", "wind_mw"]
 
@@ -62,7 +61,7 @@ def _read_sukub(months_back=None) -> pd.DataFrame:
 
 def run(db_url: str | None = None, months_back: int | None = None) -> int:
     """제주 수급 CSV를 demand DB로 upsert. 적재 행수 반환."""
-    url = db_url or os.getenv("DEMAND_DB_URL", DEFAULT_DEMAND_DB_URL)
+    url = db_url or os.environ["DEMAND_DB_URL"]
     engine = create_engine(url)
     df = _read_sukub(months_back)
     records = df.to_dict("records")
