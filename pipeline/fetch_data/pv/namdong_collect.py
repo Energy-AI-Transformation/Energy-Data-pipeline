@@ -34,7 +34,6 @@ CSV_URL = NamdongAPI.CSV_URL
 MAIN_URL = f"{BASE}/kosep/gv/nf/dt/nfdt21/main.do"
 
 # 저장 폴더
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
 _output_dir_env = os.getenv("NAMDONG_OUTPUT_DIR")
 OUTPUT_DIR = Path(_output_dir_env) if _output_dir_env else (SCRATCH_DIR / "namdong_pv")
 NAMDONG_START_DATE = os.getenv("NAMDONG_START_DATE")

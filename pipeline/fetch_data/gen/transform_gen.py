@@ -37,7 +37,6 @@ from pipeline.fetch_data.constants import NamdongGenAPI
 
 logger = get_logger(__name__)
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_RAW_DIR = SCRATCH_DIR / "gen_raw"
 DEFAULT_OUT_DIR = SCRATCH_DIR / "gen"
 

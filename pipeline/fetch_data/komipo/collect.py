@@ -42,7 +42,6 @@ from pipeline.fetch_data.common.logger import get_logger
 logger = get_logger(__name__)
 
 BASE = "https://apis.data.go.kr/B552521/renewEnergy/getData"
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_OUT = DATA_DIR / "komipo"
 
 # 발전본부 코드 (가이드 '라. 발전본부 코드표').
