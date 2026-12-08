@@ -19,7 +19,6 @@ logger = get_logger(__name__)
 BATCH_SIZE = 5000
 
 # CSV 미러 저장 디렉터리 (다른 데이터처럼 프로젝트 루트의 <name>_data 폴더)
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
 SMP_DATA_DIR = DATA_DIR / "smp"
 
 # 테이블별 CSV 정렬 키 (가독성/일관성)

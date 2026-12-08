@@ -14,10 +14,6 @@
 배치 병렬(동시 실행 상한 = concurrency)로 비동기 수집한다.
 기본값은 최근 5개월(완결된 월 기준).
 
-위치 데이터:
-사이트 응답에는 위경도가 없으므로, 수집된 '발전구분'을
-fetch_data.gen.locations 의 발전본부 좌표에 매핑해 별도 CSV로 저장한다.
-
 DB 적재는 추후. 현재는 CSV 저장까지만 수행한다.
 
 사용 예:
@@ -49,14 +45,10 @@ from pipeline.fetch_data.common.koen import (
 from pipeline.fetch_data.common.paths import SCRATCH_DIR
 from pipeline.fetch_data.common.logger import get_logger
 from pipeline.fetch_data.constants import NamdongGenAPI
-from pipeline.fetch_data.gen.master_data import build_plant_capacities, rebuild_locations_from_raw
 
 logger = get_logger(__name__)
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_RAW_DIR = SCRATCH_DIR / "gen_raw"
-DEFAULT_LOC_PATH = SCRATCH_DIR / "gen" / "namdong_gen_plant_locations.csv"
-DEFAULT_CAP_PATH = SCRATCH_DIR / "gen" / "namdong_gen_plant_capacities.csv"
 
 USER_AGENT = "Mozilla/5.0"
 
@@ -336,7 +328,6 @@ def run(
     full: bool = False,
     concurrency: int = 4,
     out_root: Path = DEFAULT_RAW_DIR,
-    loc_path: Path = DEFAULT_LOC_PATH,
     floor: date = EARLIEST_FLOOR,
 ) -> Dict[str, List[Path]]:
     logger.info("=" * 60)
@@ -357,11 +348,6 @@ def run(
         label = NamdongGenAPI.GEN_TYPES[key]["label"]
         logger.info(f"  - {label}: {len(files)}개 파일")
     logger.info(f"총 저장 파일: {total_files}개 (루트: {out_root})")
-
-    # 위치/용량 CSV는 이번 run 의 결과만이 아니라 디스크의 모든 발전원 원본을 스캔해
-    # 재생성한다(부분 수집이 CSV를 불완전하게 덮어쓰는 문제 방지).
-    rebuild_locations_from_raw(raw_dir=out_root, loc_path=loc_path)
-    build_plant_capacities(raw_dir=out_root)
     return results
 
 
@@ -395,19 +381,9 @@ def main():
     )
     parser.add_argument("--concurrency", type=int, default=4, help="동시 다운로드 상한 (기본 4)")
     parser.add_argument("--out", default=str(DEFAULT_RAW_DIR), help="원본 CSV 저장 루트")
-    parser.add_argument(
-        "--rebuild-locations",
-        action="store_true",
-        help="수집 생략, 디스크의 기존 원본 전체에서 위치 CSV + 호기별 용량 CSV만 재생성",
-    )
     args = parser.parse_args()
 
     gen_keys = _parse_types(args.types)
-
-    if args.rebuild_locations:
-        rebuild_locations_from_raw(raw_dir=Path(args.out), gen_keys=gen_keys)
-        build_plant_capacities(raw_dir=Path(args.out), gen_keys=gen_keys)
-        return
 
     if args.full:
         run(

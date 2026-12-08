@@ -26,7 +26,6 @@ if not get_service_key():
 API_URL = WeatherAPI.ENDPOINT
 
 # ===== 지점 목록 CSV 로드 =====
-PROJECT_ROOT = Path(__file__).resolve().parents[3]  # fetch_data/weather/collect_asos.py -> 프로젝트 루트
 STATION_CSV = Path(__file__).resolve().parents[1] / "config" / "station_list.csv"
 
 

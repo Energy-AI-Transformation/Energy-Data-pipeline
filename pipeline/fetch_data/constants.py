@@ -3,7 +3,6 @@
 
 class NamebuAPI:
     ENDPOINT = "https://apis.data.go.kr/B552520/PwrSunLightInfo/getDataService"
-    MAX_ROWS = 100
 
 
 class NamdongAPI:
@@ -63,7 +62,6 @@ class SMPAPI:
         "land": ("https://www.kpx.or.kr/smpInland.es", "a10404080100"),
         "jeju": ("https://www.kpx.or.kr/smpJeju.es", "a10404080200"),
     }
-    EXPECTED_VALUE_COUNT = 27  # 1~24시 + 최대/최소/가중평균
 
     # --- 제주 실시간 15분 (GET) ---
     REALTIME_JEJU_URL = "https://www.kpx.or.kr/bidSmpLfdDataRt.es"
@@ -87,26 +85,9 @@ class SMPAPI:
         ("land", "blmp"),    # c4 (BLMP는 육지 기준, 2001~2006)
     ]
 
-    # (구) KPX 월/연 페이지 — EPSIS로 대체됨. 폴백용 보존.
-    MONTHLY_URL = "https://new.kpx.or.kr/smpMonthly.es"
-    MONTHLY_MID = "a10606080300"
-    YEARLY_URL = "https://new.kpx.or.kr/smpYearly.es"
-    YEARLY_MID = "a10606080400"
-
-    # 표의 '구분' 라벨 -> region 코드 (KPX 폴백 파서용)
-    REGION_LABELS = {
-        "육지": "land",
-        "제주": "jeju",
-        "통합": "unified",
-    }
-
-    # --- 라이브 조회 하한(외부 레포 교차검증) ---
-    LIVE_FLOOR = "2013-02-03"  # 이 이전은 master CSV 백필로만 채움
-
     # --- 차단 대응 ---
     MAX_RETRIES = 3
     COOL_OFF_SEC = 30
-    CONCURRENT_LIMIT = 4
     WAIT_RANGE = (1.5, 2.5)
     TIMEOUT_SEC = 30
     USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"

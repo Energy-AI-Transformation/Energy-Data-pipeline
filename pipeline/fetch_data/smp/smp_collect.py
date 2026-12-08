@@ -10,7 +10,7 @@ KPX 일별 페이지(smpInland.es / smpJeju.es)는 한 번의 조회로 최근 7
 한 번의 페이지 조회로 최근 7일이 들어오므로, 보통은 그 범위로 충분하다.
 더 과거가 필요하면 issue_date를 과거로 바꿔 여러 번 조회한다(외부 레포 방식).
 
-과거 전체(2001~)는 smp_backfill(master CSV)로 채운다.
+과거 전체(2001~)는 일회성 smp_backfill(master CSV, 적재 후 삭제)로 채웠다.
 
 사용 예:
     uv run python -m pipeline.fetch_data.smp.smp_collect             # 증분(최근 며칠)

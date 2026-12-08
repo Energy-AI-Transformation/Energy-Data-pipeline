@@ -39,13 +39,11 @@ case "$profile" in
         unset openai_api_key jwt_secret jwt_refresh_secret creds_key creds_iv mongo_password
         ;;
     energy-mcp)
-        read_secret openai_api_key; openai_api_key=$secret_value
         read_secret energy_mcp_dsn; energy_mcp_dsn=$secret_value
         read_secret energy_mcp_mongo_password; mongo_password=$secret_value
-        export OPENAI_API_KEY="$openai_api_key"
         export ENERGY_MCP_DSN="$energy_mcp_dsn"
         export ENERGY_MCP_MONGO_URI="mongodb://energy_mcp_app:${mongo_password}@mongodb:27017/energy_mcp?authSource=energy_mcp"
-        unset openai_api_key energy_mcp_dsn mongo_password
+        unset energy_mcp_dsn mongo_password
         ;;
     pgbouncer)
         read_secret postgres_readonly_password; postgres_password=$secret_value

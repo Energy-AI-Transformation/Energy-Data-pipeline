@@ -7,7 +7,6 @@ import re
 import xml.etree.ElementTree as ET
 from urllib.parse import urlencode
 from datetime import date, timedelta
-from pathlib import Path
 from typing import Optional
 
 import aiohttp
@@ -25,7 +24,6 @@ from pipeline.fetch_data.common.notify import send_slack_message
 
 logger = get_logger(__name__)
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 ENDPOINT = NamebuAPI.ENDPOINT
 

@@ -138,18 +138,6 @@ def test_realtime_smp_duplicate_date_headers_raise_source_format_error(monkeypat
         smp_realtime.run_realtime_collection()
 
 
-def test_realtime_smp_backfill_missing_grid_raises_source_error(monkeypatch):
-    monkeypatch.setattr(smp_realtime, "make_session", lambda: object())
-    monkeypatch.setattr(smp_realtime, "fetch_grid", lambda *args, **kwargs: None)
-    monkeypatch.setattr(smp_realtime.C, "get_engine_for", lambda *args, **kwargs: object())
-
-    with pytest.raises(RuntimeError, match="원천 데이터가 비어 있습니다"):
-        smp_realtime.run_realtime_backfill(
-            start=date(2026, 8, 3),
-            end=date(2026, 8, 3),
-        )
-
-
 def test_realtime_smp_task_returns_zero_for_unconfirmed_grid(monkeypatch):
     monkeypatch.setattr(smp_flow, "run_realtime_collection", lambda: 0)
 

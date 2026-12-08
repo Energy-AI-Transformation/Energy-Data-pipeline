@@ -1,12 +1,14 @@
+import asyncio
 import csv
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from pydantic import ValidationError
 
-from energy_mcp.planner import ForecastRequest
 from energy_mcp import weather
+from energy_mcp.weather import ForecastRequest
 
 
 def request(**changes):
@@ -15,6 +17,13 @@ def request(**changes):
         'dong': '복정동', 'element': '1시간기온', 'from_ym': '202301', 'to_ym': '202301',
         **changes,
     })
+
+
+@pytest.mark.parametrize("changes", [dict(from_ym="202313"), dict(to_ym="202212"),
+                                    dict(dong=""), dict(forecast_type="../../etc")])
+def test_forecast_rejects_invalid_conditions(changes):
+    with pytest.raises(ValidationError):
+        request(**changes)
 
 
 def test_month_bounds_and_collection_limit():
@@ -64,11 +73,11 @@ def test_check_does_not_start_collection_without_explicit_confirmation(monkeypat
     monkeypatch.setattr(server, '_collection_available_months', lambda *_: ['202301'])
     start = MagicMock()
     monkeypatch.setattr(weather, 'start_collection', start)
-    result = server.collect_forecast(request(from_ym='202301', to_ym='202302'))
+    result = asyncio.run(server.collect_forecast(request(from_ym='202301', to_ym='202302')))
     assert result['status'] == 'needs_collection_confirmation'
     assert result['missing_months'] == ['202302']
     start.assert_not_called()
-    assert server.collect_forecast(request())['status'] == 'available'
+    assert asyncio.run(server.collect_forecast(request()))['status'] == 'available'
     start.assert_not_called()
 
 
@@ -78,7 +87,7 @@ def test_missing_only_is_sent_to_worker(monkeypatch):
     monkeypatch.setattr(server, '_collection_available_months', lambda *_: ['202301'])
     start = MagicMock(return_value={'status': 'running', 'job_id': 'f' * 32})
     monkeypatch.setattr(weather, 'start_collection', start)
-    result = server.collect_forecast(request(sigungu='성남시 수정구', from_ym='202301', to_ym='202302'), confirmed=True)
+    result = asyncio.run(server.collect_forecast(request(sigungu='성남시 수정구', from_ym='202301', to_ym='202302'), confirmed=True))
     assert result['job_id'] == 'f' * 32
     assert start.call_args.args[0].sigungu == '성남시수정구'
     assert start.call_args.args[1] == ['202302']

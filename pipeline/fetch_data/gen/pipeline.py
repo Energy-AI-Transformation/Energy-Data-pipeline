@@ -43,7 +43,6 @@ from pipeline.fetch_data.gen.load_gen import FUEL_MAP, OPERATOR
 
 logger = get_logger(__name__)
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_RAW_DIR = transform.DEFAULT_RAW_DIR
 DEFAULT_OUT_DIR = transform.DEFAULT_OUT_DIR
 CATEGORIES = transform.CATEGORIES

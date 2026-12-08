@@ -8,7 +8,6 @@ compose 배선 검증 7건은 2026-09-09 에 제거했다 — 브랜치의 시�
 """
 import json
 import os
-import re
 import stat
 import subprocess
 from pathlib import Path
@@ -128,11 +127,10 @@ def _render_compose(path: Path, env: dict[str, str]):
     return yaml.safe_load(result.stdout)
 
 
-def test_production_mcp_runs_in_legacy_mode_without_approval_workflow():
-    # 2026-10-21: 계획기·승인 방식은 질문 범위를 좁혀서 legacy(run_sql)로 되돌렸다.
+def test_production_mcp_has_no_approval_workflow_wiring():
+    # 2026-12: 계획기·승인 방식(workflow 모드)은 코드째 삭제했다. 서버는 모드 없이 run_sql 하나로 돈다.
     mcp = CONFIG["services"]["energy-mcp"]
-    assert mcp["environment"]["ENERGY_MCP_MODE"] == "legacy"
-    assert "ENERGY_MCP_APPROVAL_BASE_URL" in mcp["environment"]
+    assert not {"ENERGY_MCP_MODE", "ENERGY_MCP_APPROVAL_BASE_URL"} & set(mcp["environment"])
     assert mcp["env_file"] == ["mcp.env", "weather.env"]
     assert "mongodb" in mcp["depends_on"]
 
@@ -149,7 +147,6 @@ def test_loader_profiles_execute_commands_and_preserve_trailing_spaces(tmp_path)
             [ "$MONGO_URI" = "mongodb://librechat_app:$WANT_LIBRECHAT_MONGO_PASSWORD@mongodb:27017/LibreChat?authSource=LibreChat" ]
         """,
         "energy-mcp": """
-            [ "$OPENAI_API_KEY" = "$WANT_OPENAI_API_KEY" ] &&
             [ "$ENERGY_MCP_DSN" = "$WANT_ENERGY_MCP_DSN" ] &&
             [ "$ENERGY_MCP_MONGO_URI" = "mongodb://energy_mcp_app:$WANT_ENERGY_MCP_MONGO_PASSWORD@mongodb:27017/energy_mcp?authSource=energy_mcp" ]
         """,
@@ -447,7 +444,6 @@ esac
             "FAKE_MONGO_MARKER": str(marker),
             "FAKE_MONGO_SCENARIO": scenario,
             "LLM_SECRET_DIR": str(case_dir / "secrets"),
-            "LLM_APPROVAL_PUBLIC_ORIGIN": "http://example.invalid:8099",
             "LLM_EXPORT_PUBLIC_ORIGIN": "http://example.invalid:8098",
         }
         result = subprocess.run(
@@ -465,52 +461,14 @@ esac
         assert "--password" not in log.read_text()
 
 
-def _nginx_location_directives(nginx: str, path: str) -> list[tuple[str, str]]:
-    location = re.search(
-        rf"^\s*location {re.escape(path)} \{{(?P<body>.*?)^\s*\}}",
-        nginx,
-        re.M | re.S,
-    )
-    assert location is not None
-    return [
-        tuple(line.rstrip(";").split(maxsplit=1))
-        for raw_line in location["body"].splitlines()
-        if (line := raw_line.split("#", 1)[0].strip())
-    ]
-
-
-def test_approval_proxy_parser_keeps_duplicate_header_directives():
-    directives = _nginx_location_directives(
-        """
-        location /approval/ {
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-            proxy_set_header Host $host;
-        }
-        """,
-        "/approval/",
-    )
-
-    assert ("proxy_set_header", "X-Forwarded-For $proxy_add_x_forwarded_for") in directives
-    assert ("proxy_set_header", "Host $host") in directives
-
-
-def test_librechat_uses_server_instructions_and_approval_proxy():
-    nginx = Path("llm/librechat/nginx.conf").read_text()
+def test_librechat_uses_server_instructions():
     servers = yaml.safe_load(Path("llm/librechat/librechat.yaml").read_text())["mcpServers"]
-    directives = _nginx_location_directives(nginx, "/approval/")
 
     assert {
         name: config.get("serverInstructions")
         for name, config in servers.items()
         if "serverInstructions" in config
     } == {"energy-db": True}
-    assert nginx.index("location /approval/") < nginx.index("location / {")
-    assert ("proxy_pass", "http://energy-mcp:8000") in directives
-    assert ("access_log", "off") in directives
-    assert not any(
-        name == "proxy_set_header" and value.startswith("X-Forwarded-For")
-        for name, value in directives
-    )
 
 
 def test_compose_runs_from_code_free_deploy_folder():

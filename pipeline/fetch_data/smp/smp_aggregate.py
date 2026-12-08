@@ -11,7 +11,7 @@
 selYear: 연='Y'(beginDate/endDate=YYYY), 월='N'(=YYYYMM).
 
 일별(daily) 가중평균은 이 API로 제공되지 않는다(연/월만). 일별은
-smp_collect(KPX 27열의 가중평균) 또는 smp_backfill(EPSIS 시간별 CSV)로 채운다.
+smp_collect(KPX 27열의 가중평균)로 채운다(과거분은 일회성 smp_backfill 로 적재 완료, 삭제됨).
 
 사용 예:
     uv run python -m pipeline.fetch_data.smp.smp_aggregate                       # 전체(연+월)

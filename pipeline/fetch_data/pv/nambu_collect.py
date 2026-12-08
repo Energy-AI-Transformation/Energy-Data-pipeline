@@ -24,10 +24,6 @@ from pipeline.fetch_data.pv.nambu_state import (
 
 logger = get_logger(__name__)
 
-# 1. 환경 및 DB 설정
-current_file = Path(__file__).resolve()
-PROJECT_ROOT = current_file.parent.parent.parent
-
 # plant.json에서 gencd -> plant_name 매핑 로드 (파일이 없으면 빈 dict)
 _PLANT_JSON = Path(__file__).resolve().parents[1] / "config" / "plant.json"
 GENCD_TO_NAME: dict[str, str] = {}
