@@ -11,7 +11,7 @@ import asyncio
 from prefect import flow, task
 
 from pipeline.fetch_data.oil.oil_hourly import run_once
-from pipeline.prefect_flows.notify_tasks import notify_slack_failure, notify_slack_success
+from pipeline.prefect_flows.notify_tasks import notify_slack_failure, notify_slack_warning
 
 
 @task(name="시간별 유가 수집 실행", retries=2, retry_delay_seconds=120)
@@ -27,13 +27,11 @@ def hourly_oil_flow() -> int:
             # 0행은 원천이 빈 응답을 준 것이다. 한두 번은 흔들림이지만 계속되면
             # 티커가 바뀐 것이므로 성공 알림과 구별되게 보낸다 — 제주 실시간 SMP 가
             # "적재 행수: 0" 을 성공으로 72회 보내는 동안 두 달을 놓친 전례가 있다.
-            notify_slack_success(
+            notify_slack_warning(
                 "Oil Hourly",
                 "- ⚠ 수집 0행. 며칠 이상 이어지면 Hyperliquid 티커"
                 "(xyz:BRENTOIL / xyz:CL)가 바뀌었는지 확인하라.",
             )
-        else:
-            notify_slack_success("Oil Hourly", f"- 시간별 유가 수집 행수: {rows}")
         return rows
     except Exception as e:
         notify_slack_failure("Oil Hourly", f"{type(e).__name__}: {e}")

@@ -12,7 +12,6 @@ from pipeline.fetch_data.pv.nambu_collect import solar_automation_flow
 from pipeline.prefect_flows.notify_tasks import (
     assert_rows_loaded,
     notify_slack_failure,
-    notify_slack_success,
 )
 
 
@@ -26,7 +25,6 @@ def daily_nambu_collection_flow() -> int:
     try:
         rows = run_nambu_collection()
         assert_rows_loaded("Nambu PV", rows)
-        notify_slack_success.submit("Nambu PV", f"- 수집/백필 적재 행수: {rows}")
         return rows
     except Exception as e:
         error_msg = f"{type(e).__name__}: {e}"

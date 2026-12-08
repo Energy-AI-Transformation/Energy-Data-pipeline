@@ -25,7 +25,6 @@ from pipeline.fetch_data.komipo import load as komipo_load
 from pipeline.prefect_flows.notify_tasks import (
     assert_rows_loaded,
     notify_slack_failure,
-    notify_slack_success,
 )
 
 
@@ -49,9 +48,6 @@ def monthly_gen_flow(
         collect_transform(gen_keys, mode)
         inserted = load_generation(gen_keys)
         assert_rows_loaded("KOEN Gen", inserted)
-        notify_slack_success.submit(
-            "KOEN Gen", f"- 카테고리: {gen_keys or '전체'}\n- generation 적재(처리) 행수: {inserted}"
-        )
         return inserted
     except Exception as e:
         error_msg = f"{type(e).__name__}: {e}"
@@ -93,7 +89,6 @@ def daily_komipo_collection_flow(window_days: int = 10, budget: int = 200) -> in
         late = {n: d for n, d in last.items() if d is None or d < end - timedelta(days=KOMIPO_STALE_DAYS)}
         if late:
             raise RuntimeError(f"KOMIPO 최신일이 {end} 보다 {KOMIPO_STALE_DAYS}일 넘게 뒤처짐: {late}")
-        notify_slack_success.submit("KOMIPO", f"- generation {rows}행 적재 ({start}~{end})")
         return rows
     except Exception as e:
         notify_slack_failure.submit("KOMIPO", f"{type(e).__name__}: {e}")

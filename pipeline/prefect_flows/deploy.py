@@ -308,6 +308,14 @@ DEPLOYMENTS = [
         "tags": ["oil", "hourly"],
         "description": "Hyperliquid XYZ builder DEX 시간별 유가 캔들 수집 → data/oil/oil_hourly_all.csv (research.oil_hourly 가 file_fdw 로 직접 읽음)",
     },
+    {
+        "flow": "pipeline.prefect_flows.daily_summary_flow.daily_summary_flow",
+        "name": "daily-collection-summary",
+        "cron": "0 11 * * *",  # 일일 수집(09:00~10:30)이 다 끝난 뒤
+        "label": "매일 11:00 (지난 24시간 실행 결과를 Slack 한 통으로)",
+        "tags": ["notify", "daily"],
+        "description": "배포별 성공/실패·지연 횟수를 Prefect 서버에서 읽어 Slack 으로 보낸다. 실패·주의는 각 flow 가 즉시 보낸다.",
+    },
 ]
 
 

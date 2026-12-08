@@ -79,6 +79,7 @@ docker-compose.yml 은 외부 Prefect 네트워크를 쓰는 구 스택이었고
 Slack 알림은 단일 경로다: `pipeline/fetch_data/common/notify.py` (수집기가 직접 사용)
 → `pipeline/prefect_flows/notify_tasks.py` (@task 래핑, flow 들이 사용).
 `SLACK_WEBHOOK_URL` 환경변수를 읽는다.
+실패·주의(0행 등)만 flow 가 즉시 보내고, 평소 성공은 `daily_summary_flow.py`(매일 11:00)가 지난 24시간 실행 결과를 한 통으로 묶는다.
 
 ## Key Environment Variables
 
