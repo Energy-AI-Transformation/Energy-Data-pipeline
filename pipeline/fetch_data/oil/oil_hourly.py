@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -215,10 +216,16 @@ def merge_and_save(
         )
 
     path = directory / CUMULATIVE_FILE
-    merged.write_csv(path)
-    # file_fdw 로 붙어 있어 postgres(uid 999)가 읽어야 한다. 기본 umask 로는
-    # 소유자만 읽는 파일이 나올 수 있어 명시적으로 열어 준다.
-    path.chmod(0o644)
+    fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=directory)
+    os.close(fd)
+    temp_path = Path(temp_name)
+    try:
+        merged.write_csv(temp_path)
+        # 교체 순간부터 file_fdw 의 postgres(uid 999)가 완성된 CSV를 읽어야 한다.
+        temp_path.chmod(0o644)
+        os.replace(temp_path, path)
+    finally:
+        temp_path.unlink(missing_ok=True)
     logger.info(f"저장 완료: {path} ({len(merged)}행)")
     return path
 
@@ -251,7 +258,7 @@ async def run_once(directory: Path | None = None) -> int:
         return 0
 
     merge_and_save(new_df, existing, directory)
-    logger.info(f"완료: 신규 {len(new_df)}행, 누적 {len(load_existing(directory))}행")
+    logger.info(f"완료: 신규 {len(new_df)}행")
     return len(new_df)
 
 

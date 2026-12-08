@@ -59,8 +59,7 @@ def _sync_table(src_engine, dst_engine, table: str, upsert_fn, ts_keyed: bool) -
     if df.empty:
         logger.info(f"[legacy_sync] {table}: 신규 없음")
         return 0
-    # 개인 DB로의 동기화는 CSV 미러를 하지 않는다(CSV는 공통 DB를 대표).
-    n = upsert_fn(df, engine=dst_engine, mirror=False)
+    n = upsert_fn(df, engine=dst_engine)
     logger.info(f"[legacy_sync] {table}: {n}행 동기화")
     return n
 

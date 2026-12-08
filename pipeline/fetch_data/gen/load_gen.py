@@ -93,13 +93,6 @@ def load_category(engine, category: str, out_dir: Path) -> int:
         id_map = _plant_ids(conn, fuels, df["plant_name"].unique())
         df["plant_id"] = df["plant_name"].map(id_map)
 
-        unmapped = sorted(df.loc[df["plant_id"].isna(), "plant_name"].unique())
-        if unmapped:
-            logger.warning(
-                f"[{category}] plant_id 미매핑 {len(unmapped)}종 (operator 통일 누락 의심): "
-                f"{unmapped[:5]}{' ...' if len(unmapped) > 5 else ''}"
-            )
-        df = df[df["plant_id"].notna()].copy()
         df["plant_id"] = df["plant_id"].astype(int)
 
         records = [
@@ -107,15 +100,14 @@ def load_category(engine, category: str, out_dir: Path) -> int:
              "kwh": None if pd.isna(g) else float(g), "src": SOURCE}
             for t, pid, g in zip(df["timestamp"], df["plant_id"], df["generation"])
         ]
-        before = conn.execute(text("SELECT count(*) FROM generation")).scalar()
+        affected = 0
         batch = 5000
         for i in range(0, len(records), batch):
-            conn.execute(UPSERT_GEN, records[i:i + batch])
-        after = conn.execute(text("SELECT count(*) FROM generation")).scalar()
+            affected += conn.execute(UPSERT_GEN, records[i:i + batch]).rowcount
 
     logger.info(
         f"[{category}->{'/'.join(fuels)}] CSV {len(df):,}행 upsert | "
-        f"generation 신규 {after - before:,} (총 {after:,})"
+        f"generation 반영 {affected:,}행 (신규·갱신 포함)"
     )
     return len(df)
 
