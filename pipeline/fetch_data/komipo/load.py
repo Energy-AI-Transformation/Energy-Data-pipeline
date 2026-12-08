@@ -42,9 +42,9 @@ import argparse
 import glob
 
 import pandas as pd
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
-from pipeline.fetch_data.common.db_utils import resolve_db_url
+from pipeline.fetch_data.common.db_base import get_engine
 from pipeline.fetch_data.common.logger import get_logger
 from pipeline.fetch_data.common.paths import DATA_DIR
 
@@ -118,7 +118,7 @@ def read_all() -> pd.DataFrame:
     return d.drop_duplicates(subset=["siteterm", "unitterm", "timestamp"], keep="last")
 
 
-def clean(d: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+def clean(d: pd.DataFrame, since: "pd.Timestamp | None" = None) -> tuple[pd.DataFrame, dict]:
     """전처리 규칙 적용. (정리된 df, 통계) 반환."""
     stat = {"입력": len(d)}
     key = list(zip(d["siteterm"], d["unitterm"]))
@@ -138,12 +138,13 @@ def clean(d: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     d["gen_kwh"] = pd.to_numeric(d["daypower"], errors="coerce")
 
     # ③ 스파이크: 설비(source_key) 별 p99 의 N배 초과
-    spike = pd.Series(False, index=d.index)
-    for sk, g in d.groupby("source_key"):
-        nz = g.loc[g["gen_kwh"] > 0, "gen_kwh"]
-        if nz.empty:
-            continue
-        spike |= (d["source_key"] == sk) & (d["gen_kwh"] > nz.quantile(0.99) * SPIKE_FACTOR)
+    thresholds = {sk: values.quantile(0.99) * SPIKE_FACTOR
+                  for sk, values in d.loc[d["gen_kwh"] > 0].groupby("source_key")["gen_kwh"]}
+    # 전체 이력 임계값을 확정한 뒤에만 적재 구간을 줄인다.
+    if since is not None:
+        d = d[d["timestamp"] >= since].copy()
+        stat["since 이후"] = len(d)
+    spike = d["gen_kwh"] > d["source_key"].map(thresholds)
     stat["스파이크 NULL"] = int(spike.sum())
 
     # ④ 태양광 야간
@@ -162,14 +163,11 @@ def run(dry: bool = False, since: "pd.Timestamp | None" = None) -> int:
     스파이크 임계값(설비별 p99)은 clean() 이 전체 이력으로 먼저 구하므로, 구간을
     좁혀도 임계값이 흔들리지 않는다 — 걸러내는 건 그 뒤다.
     """
-    d, stat = clean(read_all())
-    if since is not None:
-        d = d[d["timestamp"] >= since]
-        stat["since 이후"] = len(d)
+    d, stat = clean(read_all(), since=since)
     for k, v in stat.items():
         logger.info(f"  {k}: {v:,}")
 
-    eng = create_engine(resolve_db_url())
+    eng = get_engine()
     total = 0
     for (sk, fuel), g in d.groupby(["source_key", "fuel_type"]):
         site = g["siteterm"].iloc[0]

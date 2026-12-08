@@ -33,9 +33,11 @@ from typing import Dict, List, Optional, Set, Tuple
 
 import aiohttp
 import pandas as pd
+from sqlalchemy import text
 from yarl import URL
 
 from pipeline.fetch_data.common import config  # noqa: F401  (.env 로딩)
+from pipeline.fetch_data.common.db_base import get_engine
 from pipeline.fetch_data.common.paths import DATA_DIR
 from pipeline.fetch_data.common.logger import get_logger
 
@@ -94,35 +96,48 @@ def _parquet_path(out_dir: Path, station: str, year: int) -> Path:
     return out_dir / f"{station}_{year}.parquet"
 
 
-def db_dates(station: str) -> Set[date]:
-    """DB(generation)에 이미 적재된 날짜 집합. 본부 단위로 센다.
+def db_dates(start: date, end: date) -> Dict[str, Set[date]]:
+    """요청 구간의 DB 날짜 집합을 모든 본부에 대해 한 번에 읽는다.
 
     `load.py` 가 `plants.site_name` 에 원본 `siteterm`('보령발전본부')을 넣으므로
     STATIONS 의 값에 '발전본부' 를 붙여 맞춘다. DB 가 닫혀 있으면 빈 집합을 돌려주고
     parquet 커서만 쓴다 — 수집이 DB 때문에 멈추지는 않게 한다.
     """
-    site = f"{STATIONS.get(station, '')}발전본부"
+    by_site = {f"{name}발전본부": station for station, name in STATIONS.items()}
+    have = {station: set() for station in STATIONS}
     try:
-        from sqlalchemy import create_engine, text
-
-        from pipeline.fetch_data.common.db_utils import resolve_db_url
-        eng = create_engine(resolve_db_url())
-        with eng.connect() as conn:
+        with get_engine().connect() as conn:
             rows = conn.execute(text("""
-                SELECT DISTINCT g.timestamp::date
+                SELECT DISTINCT p.site_name, g.timestamp::date
                   FROM generation g JOIN plants p USING (plant_id)
-                 WHERE p.operator = 'jungbu' AND p.site_name = :site
-            """), {"site": site}).fetchall()
-        return {r[0] for r in rows}
+                 WHERE p.operator = 'jungbu'
+                   AND g.timestamp >= :start AND g.timestamp < :stop
+            """), {"start": start, "stop": end + timedelta(days=1)}).fetchall()
+        for site, day in rows:
+            if site in by_site:
+                have[by_site[site]].add(day)
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[{site}] DB 커서 조회 실패 — parquet 커서만 쓴다: {e}")
-        return set()
+        logger.warning(f"DB 커서 조회 실패 — parquet 커서만 쓴다: {e}")
+    return have
 
 
-def load_existing(out_dir: Path, station: str) -> Tuple[pd.DataFrame, Set[date]]:
+def db_latest_dates() -> Dict[str, Optional[date]]:
+    """신선도 확인은 날짜 전체 대신 본부별 최신일만 조회한다."""
+    with get_engine().connect() as conn:
+        latest = dict(conn.execute(text("""
+            SELECT p.site_name, MAX(g.timestamp)::date
+              FROM generation g JOIN plants p USING (plant_id)
+             WHERE p.operator = 'jungbu'
+             GROUP BY p.site_name
+        """)).fetchall())
+    return {name: latest.get(f"{name}발전본부") for name in STATIONS.values()}
+
+
+def load_existing(out_dir: Path, station: str, have: Set[date],
+                  start: date, end: date) -> Tuple[pd.DataFrame, Set[date]]:
     """이미 받아둔 데이터와 그 날짜 집합(재개용). DB + parquet 합집합이다."""
-    files = sorted(out_dir.glob(f"{station}_*.parquet"))
-    have = db_dates(station)
+    files = [p for year in range(start.year, end.year + 1)
+             if (p := _parquet_path(out_dir, station, year)).exists()]
     if not files:
         return pd.DataFrame(columns=["siteterm", "unitterm", "timestamp", "daypower"]), have
     df = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
@@ -154,6 +169,8 @@ async def _run(start: date, end: date, budget: int, out_dir: Path,
     calls = 0
     fails = 0  # 연속 실패 — 쿼터 소진이면 남은 호출을 쏘지 않게 끊는다 (동시 호출 수만큼은 이미 나간다)
     sem = asyncio.Semaphore(concurrency)
+    cursor_end = end + timedelta(days=1)  # DAILY 응답의 다음날도 커서에 포함한다.
+    have_db = db_dates(start, cursor_end)
 
     async def one(session: aiohttp.ClientSession, station: str, name: str,
                   day: date) -> Optional[pd.DataFrame]:
@@ -173,17 +190,25 @@ async def _run(start: date, end: date, budget: int, out_dir: Path,
 
     async with aiohttp.ClientSession() as session:
         for station, name in stations.items():
-            old, have = load_existing(out_dir, station)
+            old, have = load_existing(out_dir, station, have_db.get(station, set()), start, cursor_end)
             days = pending_days(start, end, have)[: max(budget - calls, 0)]
             results = await asyncio.gather(*(one(session, station, name, d) for d in days))
             new = [r for r in results if r is not None and not r.empty]
 
             if new:
+                changed_years = set(pd.concat(new)["timestamp"].dt.year)
+                # API가 요청 연도 밖의 행을 반환해도 기존 원본을 덮어 없애지 않는다.
+                for year in changed_years - set(range(start.year, cursor_end.year + 1)):
+                    path = _parquet_path(out_dir, station, year)
+                    if path.exists():
+                        old = pd.concat([old, pd.read_parquet(path)], ignore_index=True)
                 frames = ([old] if not old.empty else []) + new
                 merged = pd.concat(frames, ignore_index=True).drop_duplicates(
                     subset=["unitterm", "timestamp"], keep="last"
                 )
                 for year, g in merged.groupby(pd.to_datetime(merged["timestamp"]).dt.year):
+                    if year not in changed_years:
+                        continue
                     _parquet_path(out_dir, station, int(year)).parent.mkdir(parents=True, exist_ok=True)
                     g.to_parquet(_parquet_path(out_dir, station, int(year)), index=False)
                 logger.info(f"[{name}] 누적 {len(merged):,}행 저장 (이번에 {sum(len(d) for d in new):,}행)")

@@ -5,7 +5,7 @@
 CSV→수동 ETL 없이 실시간으로 유지한다. (jeju_realtime_collect가 5분마다 CSV를 갱신 → 이 로더가 DB로 동기화)
 
 - 전체 백필:   run()                 # 모든 월 CSV
-- 10분 동기화: run(months_back=1)    # 당월만(델타, 멱등 UPSERT)
+- 10분 동기화: run(months_back=2)    # 전월 지연·보정도 재반영(멱등 UPSERT)
 """
 import os
 from pathlib import Path

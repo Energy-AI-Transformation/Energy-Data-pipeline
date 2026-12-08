@@ -89,8 +89,7 @@ def daily_komipo_collection_flow(window_days: int = 10, budget: int = 200) -> in
         rows = load_komipo(start)
         assert_rows_loaded("KOMIPO", rows)
         # collect.run 은 호출이 실패해도 로그만 남긴다 — 키 만료·429 는 여기서 잡는다
-        last = {n: max(d, default=None) for c, n in komipo_collect.STATIONS.items()
-                for d in [komipo_collect.db_dates(c)]}
+        last = komipo_collect.db_latest_dates()
         late = {n: d for n, d in last.items() if d is None or d < end - timedelta(days=KOMIPO_STALE_DAYS)}
         if late:
             raise RuntimeError(f"KOMIPO 최신일이 {end} 보다 {KOMIPO_STALE_DAYS}일 넘게 뒤처짐: {late}")
