@@ -339,9 +339,6 @@ def run_namdong_collection(
             start_dt, end_dt = resolve_backfill_range(target_start, target_end)
         if start_dt > end_dt:
             logger.info("수집 대상이 없습니다. 최신 상태입니다.")
-            send_slack_message(
-                "[Namdong PV 완료]\n- 수집 대상 없음 (최신 상태)"
-            )
             return []
 
         logger.info(f"수집 기간: {start_dt} ~ {end_dt}")
@@ -359,13 +356,11 @@ def run_namdong_collection(
         else:
             inserted_rows = 0
 
-        send_slack_message(
-            f"[Namdong PV 완료]\n"
-            f"- 기간: {_to_yyyymmdd(start_dt)}~{_to_yyyymmdd(end_dt)}\n"
-            f"- 저장 파일 수: {len(saved_files)}\n"
-            f"- 적재 행수: {inserted_rows}\n"
-            f"- 저장 폴더: {OUTPUT_DIR}"
-        )
+        logger.info(f"적재 {inserted_rows}행, 파일 {len(saved_files)}개 ({OUTPUT_DIR})")
+        if not inserted_rows:
+            send_slack_message(
+                f"[Namdong PV 주의]\n- 기간 {_to_yyyymmdd(start_dt)}~{_to_yyyymmdd(end_dt)} 적재 0행 (파일 {len(saved_files)}개)"
+            )
 
         return saved_files
 

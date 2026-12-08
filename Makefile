@@ -26,6 +26,7 @@ logs-worker:
 pull:
 	$(COMPOSE) pull
 	$(COMPOSE) up -d
+	docker image prune -f  # pull 로 태그가 빠진 옛 이미지만 지운다(컨테이너가 쓰는 것은 남는다)
 
 ## 저장소 compose 를 배포 폴더로 복사 (compose 를 고쳤을 때)
 sync-compose:

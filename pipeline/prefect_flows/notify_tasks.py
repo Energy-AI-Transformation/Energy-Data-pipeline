@@ -9,9 +9,10 @@ from prefect import task
 from pipeline.fetch_data.common.notify import send_slack_message
 
 
-@task(name="Slack 성공 알림", retries=0)
-def notify_slack_success(flow_name: str, details: str):
-    send_slack_message(f"[{flow_name} 완료]\n{details}")
+@task(name="Slack 주의 알림", retries=0)
+def notify_slack_warning(flow_name: str, details: str):
+    """성공했지만 사람이 봐야 하는 것(0행 등). 평소 성공은 daily_summary_flow 가 하루 한 통으로 묶는다."""
+    send_slack_message(f"[{flow_name} 주의]\n{details}")
 
 
 @task(name="Slack 실패 알림", retries=0)

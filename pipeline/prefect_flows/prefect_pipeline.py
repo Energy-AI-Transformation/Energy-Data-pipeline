@@ -21,7 +21,7 @@ from pipeline.fetch_data.weather.asos_collect import (
 )
 from pipeline.fetch_data.weather.database import load_asos_df
 from pipeline.fetch_data.weather.merge_asos import merge_to_all_csv
-from pipeline.prefect_flows.notify_tasks import notify_slack_success, notify_slack_failure
+from pipeline.prefect_flows.notify_tasks import notify_slack_failure, notify_slack_warning
 
 
 # ==============================
@@ -138,17 +138,14 @@ def daily_weather_collection_flow(target_date: str | None = None):
 
         merged_path = merged_path_future.result()
         # DB 적재는 재시도까지 다 실패해도 CSV 결과를 되돌리지 않는다 — 예외를
-        # 올리지 않고 결과만 받는다. 실패 시 Slack 문자열에 예외가 그대로 찍혀
-        # 눈에 띈다(태스크 런 자체는 Prefect UI에 Failed로 관측 가능).
+        # 올리지 않고 결과만 받아, 실패면 주의 알림을 보낸다.
         db_rows = db_rows_future.result(raise_on_failure=False)
+        if isinstance(db_rows, BaseException):
+            notify_slack_warning.submit(
+                "Weather ETL", f"- 날짜: {target_date}\n- CSV 는 저장, DB 적재 실패: {db_rows}"
+            )
 
         print("\n플로우 완료!")
-
-        # 6. Slack 알림
-        notify_slack_success.submit(
-            "Weather ETL",
-            f"- 날짜: {target_date}\n- 통합: {merged_path}\n- DB 적재: {db_rows}행"
-        )
 
         return merged_path
 

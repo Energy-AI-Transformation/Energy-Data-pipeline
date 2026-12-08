@@ -21,7 +21,7 @@ from pipeline.fetch_data.smp.legacy_sync import run_legacy_sync
 from pipeline.prefect_flows.notify_tasks import (
     assert_rows_loaded,
     notify_slack_failure,
-    notify_slack_success,
+    notify_slack_warning,
 )
 
 
@@ -39,7 +39,6 @@ def daily_smp_collection_flow() -> int:
     try:
         inserted = run_smp_collection_task()
         assert_rows_loaded("SMP Hourly", inserted)
-        notify_slack_success.submit("SMP Hourly", f"- 시간별 적재 행수: {inserted}")
         return inserted
     except Exception as e:
         notify_slack_failure.submit("SMP Hourly", f"{type(e).__name__}: {e}")
@@ -60,7 +59,6 @@ def monthly_smp_aggregate_flow() -> int:
     try:
         inserted = run_smp_aggregate_task()
         assert_rows_loaded("SMP Aggregate", inserted)
-        notify_slack_success.submit("SMP Aggregate", f"- 월/연 가중평균 적재 행수: {inserted}")
         return inserted
     except Exception as e:
         notify_slack_failure.submit("SMP Aggregate", f"{type(e).__name__}: {e}")
@@ -84,16 +82,13 @@ def daily_smp_realtime_jeju_flow() -> int:
             # 0행을 "- 실시간 적재 행수: 0" 으로만 보내면 정상 성공과 구별되지 않는다.
             # 실제로 2026-06~08 에 72회 연속 0행이 성공 알림으로 나가 아무도 눈치채지
             # 못했고, 원천(KPX)이 확정 공표를 멈춘 사실이 두 달간 묻혔다.
-            notify_slack_success.submit(
+            notify_slack_warning.submit(
                 "SMP Realtime Jeju",
                 "- ⚠ 신규 확정 데이터 0행. D+1 18시 전이면 정상이지만, "
                 "며칠 이상 이어지면 원천이 확정 공표를 멈춘 것이다. "
                 "flow 로그의 '[realtime] 확정된 신규 데이터 없음' 줄에 "
                 "원천 게시 범위와 마지막 확정일이 찍힌다.",
             )
-        else:
-            notify_slack_success.submit(
-                "SMP Realtime Jeju", f"- 실시간 적재 행수: {inserted}")
         return inserted
     except Exception as e:
         notify_slack_failure.submit("SMP Realtime Jeju", f"{type(e).__name__}: {e}")
@@ -114,7 +109,6 @@ def weekly_smp_legacy_sync_flow() -> int:
     """공통 DB -> 개인 DB 백업. 실패해도 flow 실패로 보지 않고 경고만(공통 DB 무영향)."""
     try:
         synced = run_smp_legacy_sync_task()
-        notify_slack_success.submit("SMP Legacy Sync", f"- 개인 DB 동기화 행수: {synced}")
         return synced
     except Exception as e:
         notify_slack_failure.submit("SMP Legacy Sync(경고)", f"{type(e).__name__}: {e}")

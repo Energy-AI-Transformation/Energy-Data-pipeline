@@ -12,7 +12,6 @@ from pipeline.fetch_data.pv.ekr_collect import run as ekr_run
 from pipeline.prefect_flows.notify_tasks import (
     assert_rows_loaded,
     notify_slack_failure,
-    notify_slack_success,
 )
 
 
@@ -28,7 +27,6 @@ def yearly_ekr_pv_flow() -> int:
     try:
         n = collect_ekr_pv()
         assert_rows_loaded("EKR PV", n)
-        notify_slack_success.submit("EKR PV", f"- generation {n}행 적재")
         return n
     except Exception as e:
         notify_slack_failure.submit("EKR PV", f"{type(e).__name__}: {e}")
