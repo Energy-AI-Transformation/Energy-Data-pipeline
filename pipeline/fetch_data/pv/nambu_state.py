@@ -1,8 +1,8 @@
-"""Nambu PV collection state backed by the core plants/generation schema."""
+"""코어 plants/generation 기반 남부 태양광 수집 상태."""
 
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 
 _TARGETS = text(
@@ -23,27 +23,17 @@ _TARGETS = text(
     """
 )
 
-_HOURS_FOR_DAY = text(
-    """
-    SELECT COUNT(DISTINCT EXTRACT(HOUR FROM timestamp))
-    FROM generation
-    WHERE plant_id = :plant_id
-      AND timestamp >= :day_start
-      AND timestamp < :day_end
-    """
-)
-
 _HOURS_BY_DAY = text(
     """
-    SELECT DATE(timestamp) AS day,
+    SELECT plant_id, DATE(timestamp) AS day,
            COUNT(DISTINCT EXTRACT(HOUR FROM timestamp)) AS hours
     FROM generation
-    WHERE plant_id = :plant_id
+    WHERE plant_id IN :plant_ids
       AND timestamp >= :start_dt
       AND timestamp < :end_dt
-    GROUP BY DATE(timestamp)
+    GROUP BY plant_id, DATE(timestamp)
     """
-)
+).bindparams(bindparam("plant_ids", expanding=True))
 
 
 def collection_start(
@@ -61,13 +51,7 @@ def collection_start(
 
 
 def earliest_start(start_dt: datetime, incomplete: list[date]) -> datetime:
-    """정상 시작일과 '최근 결손일' 중 이른 쪽을 고른다.
-
-    남부 API 는 하루치 호출이 실패해도 그 날짜를 건너뛰고 넘어간다. 시작일을
-    마지막 기록 다음날로만 잡으면 그렇게 뚫린 날은 영영 재조회되지 않는다
-    (2025-12-31 12개소 345시간이 그렇게 굳었다). 최근 결손일이 있으면
-    거기서부터 다시 받아 매일 도는 김에 자동으로 메운다.
-    """
+    """기존 결손과 원천 지연을 보정하도록 가장 이른 결손일부터 다시 받는다."""
     if not incomplete:
         return start_dt
     return min(start_dt, datetime.combine(min(incomplete), datetime.min.time()))
@@ -97,34 +81,22 @@ def get_nambu_targets(engine, gencd: str | None = None, hogi: int | None = None)
     return targets
 
 
-def count_hours_for_day(engine, plant_id: int, day: date) -> int:
-    day_start = datetime.combine(day, datetime.min.time())
-    with engine.connect() as conn:
-        hours = conn.execute(
-            _HOURS_FOR_DAY,
-            {
-                "plant_id": plant_id,
-                "day_start": day_start,
-                "day_end": day_start + timedelta(days=1),
-            },
-        ).scalar()
-    return int(hours or 0)
-
-
-def find_incomplete_days(
-    engine, plant_id: int, start: date, end: date
-) -> list[date]:
-    start_dt = datetime.combine(start, datetime.min.time())
-    end_dt = datetime.combine(end + timedelta(days=1), datetime.min.time())
+def get_hours_by_day(engine, plant_ids: list[int], start: date, end: date) -> dict:
+    """대상 전체의 날짜별 시간 수를 한 번에 조회한다."""
+    if not plant_ids:
+        return {}
     with engine.connect() as conn:
         rows = conn.execute(
             _HOURS_BY_DAY,
-            {"plant_id": plant_id, "start_dt": start_dt, "end_dt": end_dt},
+            {
+                "plant_ids": plant_ids,
+                "start_dt": datetime.combine(start, datetime.min.time()),
+                "end_dt": datetime.combine(end + timedelta(days=1), datetime.min.time()),
+            },
         ).mappings()
-        complete = {row["day"] for row in rows if int(row["hours"] or 0) >= 24}
+        return {(row["plant_id"], row["day"]): int(row["hours"] or 0) for row in rows}
 
-    return [
-        start + timedelta(days=offset)
-        for offset in range((end - start).days + 1)
-        if start + timedelta(days=offset) not in complete
-    ]
+
+def find_incomplete_days(hours: dict, plant_id: int, start: date, end: date) -> list[date]:
+    days = (start + timedelta(days=offset) for offset in range((end - start).days + 1))
+    return [day for day in days if hours.get((plant_id, day), 0) < 24]

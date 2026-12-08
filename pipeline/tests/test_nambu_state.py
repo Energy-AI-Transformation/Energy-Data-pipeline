@@ -2,6 +2,8 @@ from datetime import date, datetime
 from importlib import import_module
 from pathlib import Path
 
+import pandas as pd
+
 
 def collection_start(last_dt, hours, today):
     return import_module("pipeline.fetch_data.pv.nambu_state").collection_start(
@@ -36,13 +38,6 @@ def test_collectors_do_not_query_deleted_nambu_table():
         assert "nambu_generation" not in Path(path).read_text(encoding="utf-8")
 
 
-def test_collectors_write_using_discovered_plant_name():
-    daily = Path("pipeline/fetch_data/pv/nambu_collect.py").read_text(encoding="utf-8")
-    backfill = Path("pipeline/fetch_data/pv/nambu_backfill.py").read_text(encoding="utf-8")
-
-    assert 'core_df["plant_name"] = target["plant_name"]' in daily
-    assert 'core_df["plant_name"] = t["plant_name"]' in backfill
-
 
 # =========================================================
 # 최근 결손일 되메우기 (earliest_start)
@@ -66,3 +61,61 @@ def test_결손일이_시작일보다_뒤면_시작일이_이긴다():
     from datetime import date as _d, datetime as _dt
     from pipeline.fetch_data.pv.nambu_state import earliest_start
     assert earliest_start(_dt(2026, 8, 1), [_d(2026, 8, 20)]) == _dt(2026, 8, 1)
+
+
+class StateEngine:
+    """실제 상태 함수의 SELECT 경계를 가로채 운영 DB 접근을 차단한다."""
+
+    def __init__(self):
+        self.queries = []
+        self.targets = [{"plant_id": pid, "gencd": str(pid), "hogi": 1,
+                         "plant_name": f"태양광{pid}", "last_dt": datetime(2026, 8, 31, 23)}
+                        for pid in range(1, 19)]
+        self.hours = {(pid, day.date()): 24 for pid in range(1, 19)
+                      for day in pd.date_range("2026-08-18", "2026-08-31")}
+        self.hours[3, date(2026, 8, 28)] = 23
+        del self.hours[4, date(2026, 8, 30)]
+
+    def connect(self):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+    def execute(self, sql, params=None):
+        self.queries.append((str(sql), params))
+        return self
+
+    def scalar(self):
+        params = self.queries[-1][1]
+        return self.hours.get((params["plant_id"], params["day_start"].date()), 0)
+
+    def mappings(self):
+        return self
+
+    def all(self):
+        return self.targets
+
+    def __iter__(self):
+        params = self.queries[-1][1]
+        return iter({"plant_id": pid, "day": day, "hours": hours}
+                    for (pid, day), hours in self.hours.items()
+                    if pid in params.get("plant_ids", [params.get("plant_id")])
+                    and params["start_dt"].date() <= day < params["end_dt"].date())
+
+
+def test_18개소_상태조회_시작일_고정(monkeypatch):
+    from pipeline.fetch_data.pv import nambu_collect
+
+    engine = StateEngine()
+    monkeypatch.setattr(nambu_collect, "now_kst", lambda: datetime(2026, 9, 1))
+    monkeypatch.setattr(nambu_collect, "HEAL_DAYS", 14)
+    targets = nambu_collect.get_active_targets(engine)
+    assert [(t["plant_id"], t["start_dt"]) for t in targets] == [
+        (3, datetime(2026, 8, 28)), (4, datetime(2026, 8, 30)),
+    ]
+    print(f"남부 18개소 상태 SELECT 수: {len(engine.queries)}")
+    assert len(engine.queries) == 2
