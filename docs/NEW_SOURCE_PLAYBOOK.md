@@ -10,7 +10,7 @@
 ## 1. 모듈 배치 — `fetch_data/<source>/`
 - `<source>_collect.py` — 원천 수집(요청/파싱). 스크래핑이면 `fetch_data/smp/smp_scraper.py` 참고.
 - `transform_*.py` — 변환(필요 시). wide→long 등은 `fetch_data/gen/transform_gen.py` 참고.
-- `_common.py` — upsert/CSV미러/증분 헬퍼. **`fetch_data/smp/_common.py` 복제**가 가장 빠름.
+- `_common.py` — upsert/증분 헬퍼. **`fetch_data/smp/_common.py` 복제**가 가장 빠름.
 - `pipeline.py`(선택) — 수집→변환 오케스트레이터(증분 모드). **`fetch_data/gen/pipeline.py`**(latest/months/range/full) 복제.
 
 ## 2. DB 테이블 — `fetch_data/<source>/database.py`
@@ -20,9 +20,8 @@
 - `init_db()` / `get_engine()`(=`resolve_db_url`로 도커/호스트 자동전환) / `get_session()`
 - 컬럼 `comment`로 시간규약·단위 명시.
 
-## 3. 적재 — upsert + CSV 미러 (`fetch_data/smp/_common.py` 재사용)
+## 3. 적재 — upsert (`fetch_data/smp/_common.py` 재사용)
 - `_upsert(engine, sql, records, label)` — 배치 upsert(`ON CONFLICT ... DO UPDATE`)
-- `mirror_table_to_csv(engine, table)` — DB 전체를 `<source>_data/<table>.csv`로 미러(DB=CSV 항상 일치)
 - `get_max_timestamp(engine, table, region=None)` — 증분 시작점
 - `get_engine_for(db_url)` / `parse_price` 등 그대로 활용.
 
@@ -46,6 +45,5 @@ KPX/전력시장 데이터는 1~24시 hour-ending → **구간시작(0~23시)** 
 
 ## 8. 검증 (필수)
 1. **값 1:1 대조**: 수집 표본을 라이브 원본과 대조(시간 밀림·결측·유일성).
-2. **DB=CSV**: `mirror_table_to_csv` 산출물이 DB와 일치.
-3. **Prefect E2E**: 배포 후 flow run `Completed` 확인.
-4. **스펙 동거**: `intake/<source>.spec.md` → `fetch_data/<source>/SPEC.md`로 이동.
+2. **Prefect E2E**: 배포 후 flow run `Completed` 확인.
+3. **스펙 동거**: `intake/<source>.spec.md` → `fetch_data/<source>/SPEC.md`로 이동.

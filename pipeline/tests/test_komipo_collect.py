@@ -17,6 +17,7 @@ def _rows(day):
 
 def _patch(monkeypatch, fake):
     monkeypatch.setattr(collect, "fetch_day", fake)
+    monkeypatch.setattr(collect, "db_dates", lambda *_: {})
     monkeypatch.setattr(collect, "load_existing", lambda *_: (pd.DataFrame(), set()))
 
 

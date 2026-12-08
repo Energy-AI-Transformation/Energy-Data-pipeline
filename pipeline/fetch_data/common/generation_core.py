@@ -19,9 +19,9 @@ from datetime import date
 from typing import Optional
 
 import pandas as pd
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
-from pipeline.fetch_data.common.db_utils import resolve_db_url
+from pipeline.fetch_data.common.db_base import get_engine
 from pipeline.fetch_data.common.logger import get_logger
 
 logger = get_logger(__name__)
@@ -54,7 +54,7 @@ def latest_generation_date(
     원본 CSV 파일명을 커서로 쓰면 컨테이너가 auto_remove 될 때 같이 사라져
     매번 0에서 재수집한다. DB 는 유일하게 살아남는 상태다.
     """
-    eng = engine or create_engine(resolve_db_url(db_url))
+    eng = engine if engine is not None else get_engine(db_url)
     with eng.connect() as conn:
         ts = conn.execute(_LATEST_TS, {"op": operator, "fuel": fuel_type}).scalar()
     if ts is None:
@@ -90,7 +90,7 @@ def upsert_generation(
     if df.empty:
         return 0
 
-    eng = engine if engine is not None else create_engine(resolve_db_url(db_url))
+    eng = engine if engine is not None else get_engine(db_url)
 
     with eng.begin() as conn:
         # 1) (plant_name, unit_no) -> plant_id. 없으면 만들지 않고 멈춘다.

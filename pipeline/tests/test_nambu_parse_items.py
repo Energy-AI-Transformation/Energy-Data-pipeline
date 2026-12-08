@@ -1,7 +1,7 @@
 """남부 API 응답 파싱 — 레코드마다 <items> 태그가 따로 오는 포맷을 다 받는지."""
 import xml.etree.ElementTree as ET
 
-from pipeline.fetch_data.pv.nambu_backfill import _parse_items
+from pipeline.fetch_data.pv.nambu_collect import _parse_items
 
 
 def test_item_래퍼가_있는_포맷():

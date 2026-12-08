@@ -44,7 +44,7 @@ spec_version: 1
 - **target**: unique (timestamp, region). 확정값 D+1 18시 공표.
 
 ## 7. Quality (공통)
-- 라이브 원본과 1:1 대조(시간 한 칸 밀림 없는지). DB=CSV 미러(`smp_data/`) 일치.
+- 라이브 원본과 1:1 대조(시간 한 칸 밀림 없는지).
 
 ## 8. Provenance
 - **출처**: KPX `new.kpx.or.kr`(smpInland/smpJeju/bidSmpLfdDataRt), EPSIS, 전력시장운영규칙 `marketrule.kpx.or.kr`
