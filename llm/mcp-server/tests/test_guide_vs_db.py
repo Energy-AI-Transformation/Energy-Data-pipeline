@@ -21,7 +21,7 @@ def test_known_views_and_guide_list_exactly_the_research_relations():
         "SELECT table_name FROM information_schema.tables WHERE table_schema = 'research'")}
     known = {v.strip().removeprefix("research.") for v in hints.KNOWN_VIEWS.split("(")[0].split(",") if v.strip()}
     assert known == in_db, f"hints.KNOWN_VIEWS 와 DB 가 다르다: 추가 {in_db - known}, 삭제 {known - in_db}"
-    guide = server.LEGACY_INSTRUCTIONS
+    guide = server.INSTRUCTIONS
     assert [v for v in sorted(in_db - {"oil_hourly_raw"}) if v not in guide] == []
 
 

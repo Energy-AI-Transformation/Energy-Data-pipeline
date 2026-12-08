@@ -14,14 +14,13 @@ import subprocess
 import sys
 import threading
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pymongo import MongoClient
-
-from energy_mcp.planner import ForecastRequest
-from energy_mcp.workflow import utcnow
 
 WEATHER_ROOT = Path('/mnt/nvme/weather-data')
 NAS_ROOT = WEATHER_ROOT / 'nas-weather'
@@ -29,6 +28,32 @@ REGION_CSV = WEATHER_ROOT / '지역코드 copy.csv'
 JOB_TIMEOUT_SECONDS = 1200
 _running: set[str] = set()
 _owner = uuid.uuid4().hex
+
+
+class ForecastRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    forecast_type: Literal["단기예보", "초단기예보", "초단기실황"]
+    sido: str = Field(min_length=1)
+    sigungu: str = Field(min_length=1)
+    dong: str = Field(min_length=1)
+    element: str = Field(min_length=1)
+    from_ym: str
+    to_ym: str
+
+    @model_validator(mode="after")
+    def validate_period(self):
+        for month in (self.from_ym, self.to_ym):
+            if not re.fullmatch(r"[0-9]{6}", month):
+                raise ValueError("예보 기간은 YYYYMM 형식이어야 합니다.")
+            datetime.strptime(month, "%Y%m")
+        if self.from_ym > self.to_ym:
+            raise ValueError("시작월은 종료월보다 늦을 수 없습니다.")
+        return self
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def is_cifs_mount(root=NAS_ROOT, mountinfo=Path('/proc/self/mountinfo')):

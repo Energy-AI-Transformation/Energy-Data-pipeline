@@ -4,7 +4,7 @@
 FROM ghcr.io/astral-sh/uv:0.8.17 AS uv
 FROM python:3.11-slim
 
-# uv.lock 대로 고정 설치한다 — workflow 모드가 pymongo 등 새 의존성을 쓴다.
+# uv.lock 대로 고정 설치한다 — NAS 수집 작업 상태가 pymongo 를 쓴다.
 COPY --from=uv /uv /uvx /bin/
 COPY llm/mcp-server /opt/mcp-server
 WORKDIR /opt/mcp-server

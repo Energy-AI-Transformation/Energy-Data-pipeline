@@ -1,4 +1,4 @@
-"""energy-mcp — 승인 조회 workflow와 제한된 NAS 기상 수집 서버.
+"""energy-mcp — research 스키마 읽기전용 조회와 제한된 NAS 기상 수집 서버.
 
 이 파일은 Energy-Data-pipeline 저장소의 다른 코드를 import하지 않는다(독립 패키지).
 호스팅 운영은 공용 demo_ro DSN으로 접속하며, 개인별 DSN을 쓰는 stdio 모드도 남아 있다.
@@ -18,7 +18,6 @@ import asyncio
 import contextlib
 import csv
 import datetime
-import functools
 import os
 import time
 import uuid
@@ -26,25 +25,11 @@ from decimal import Decimal
 from typing import Any
 
 import psycopg2
-import uvicorn
 from mcp.server.fastmcp import FastMCP
-from pymongo import MongoClient
-from starlette.responses import PlainTextResponse
 
-from energy_mcp.approval import register_approval_routes
 from energy_mcp.hints import hint_for
-from energy_mcp.planner import ForecastRequest, PlannerDecision, plan_with_openai
 from energy_mcp import weather
-from energy_mcp.workflow import (
-    _hash,
-    _reject_multi_statement,
-    claim_workflow,
-    fail_planning,
-    finish_workflow,
-    new_workflow,
-    save_decision,
-    utcnow,
-)
+from energy_mcp.weather import ForecastRequest
 
 DSN_ENV = "ENERGY_MCP_DSN"
 TIMEOUT_ENV = "ENERGY_MCP_STATEMENT_TIMEOUT_S"
@@ -128,22 +113,10 @@ ASOS와 비교할 때는 실측 시차가 다를 수 있으므로 기상예보 �
 
 RESOURCE_URI = "energy://schema"
 
-WORKFLOW_INSTRUCTIONS = """각 HTTP 요청은 무상태다. 모호한 질문은 plan_query가 반환한 질문으로 구체화한다.
-추가 답변을 받으면 같은 workflow_id와 answers로 plan_query를 다시 호출한다.
-질문에 명시된 조건도 answers에 넣는다. 예보는 시도·시군구·읍면동·예보종·요소·시작월·종료월·출력을 전달한다.
-awaiting_confirmation이면 조건, SQL, 승인 링크를 보여주고 사용자가 승인했다고 말할 때까지 execute_query를 호출하지 않는다.
-실행 결과에는 확정 조건과 실제 SQL을 표시한다.
-legacy run_sql은 이 서버에 없다.
-NAS 예보 누락은 collect_forecast로 확인한다. 사용자가 수집을 요청한 경우만 confirmed=true로 호출한다.
-수집 작업은 forecast_collection_status로 확인하고 완료 뒤 plan_query부터 다시 조회한다.
-목록/마스터 정보와 실제 시계열 데이터를 구분한다. 지역 목록을 예보 값으로 설명하지 않는다.
-예보 값 요청은 지역·요소·시작월·종료월을 모두 확인한다. 결과의 download_url은 반드시 링크로 제공한다.
-"""
-
-# legacy 모드: GPT 가 SQL 을 직접 써서 조회한다(승인 절차 없음). 모델이 이 서버에 연결되면
+# GPT 가 SQL 을 직접 써서 조회한다(승인 절차 없음). 모델이 이 서버에 연결되면
 # 대화마다 이 안내문을 받는다 — 무엇이 있는지 알고, 일반 질문은 스스로 답하고,
 # 목록·기간 같은 질문은 바로 조회하게 하는 것이 목적이다. 너무 빡빡하게 쓰지 말 것.
-LEGACY_INSTRUCTIONS = """\
+INSTRUCTIONS = """\
 이 서버는 한국 에너지 연구 데이터(GIS·기상·전력데이터[발전량·SMP·수요]·열수요·기타[유가])를 `research` 스키마에서
 읽기 전용으로 조회한다.
 
@@ -187,43 +160,7 @@ LEGACY_INSTRUCTIONS = """\
 시각은 한국 시간(KST) 구간 시작이다. 예보만 UTC다. 자세한 규칙은 run_sql 도구 설명을 따른다.
 """
 
-legacy_mcp = FastMCP("energy-mcp-legacy", instructions=LEGACY_INSTRUCTIONS, stateless_http=True)
-workflow_mcp = FastMCP(
-    "energy-mcp",
-    instructions=WORKFLOW_INSTRUCTIONS,
-    stateless_http=True,
-)
-mcp = legacy_mcp  # 기존 import 호환
-
-
-def server_for_mode(mode: str) -> FastMCP:
-    if mode == "legacy":
-        return legacy_mcp
-    if mode == "workflow":
-        return workflow_mcp
-    raise RuntimeError("ENERGY_MCP_MODE는 legacy 또는 workflow여야 합니다.")
-
-
-@functools.lru_cache(maxsize=1)
-def workflow_collection():
-    uri = os.environ.get("ENERGY_MCP_MONGO_URI")
-    if not uri:
-        raise RuntimeError("ENERGY_MCP_MONGO_URI가 설정되지 않았습니다.")
-    collection = MongoClient(uri, tz_aware=True).get_default_database()["query_workflows"]
-    collection.create_index("expires_at", expireAfterSeconds=0)
-    collection.update_many(
-        {"status": "executing"},
-        {"$set": {
-            "status": "failed",
-            "error_code": "execution_interrupted_uncertain",
-            "executed_at": utcnow(),
-            "duration_ms": None,
-        }},
-    )
-    return collection
-
-
-register_approval_routes(workflow_mcp, workflow_collection)
+mcp = FastMCP("energy-mcp-legacy", instructions=INSTRUCTIONS, stateless_http=True)
 
 
 # ---------------------------------------------------------------------------
@@ -347,6 +284,20 @@ def _summarize(columns: list[str], raw_rows: list[tuple]) -> dict[str, Any]:
     return summary
 
 
+def _reject_multi_statement(query: str) -> None:
+    """세미콜론으로 이어진 여러 문장을 거부한다."""
+    body = query.strip()
+    if not body:
+        raise ValueError("빈 쿼리입니다.")
+    if body.endswith(";"):
+        body = body[:-1]
+    if ";" in body:
+        raise ValueError(
+            "한 번에 하나의 SQL 문장만 실행할 수 있습니다. "
+            "세미콜론으로 여러 문장을 연결하지 마세요."
+        )
+
+
 def _execute(query: str) -> dict[str, Any]:
     _reject_multi_statement(query)
 
@@ -431,8 +382,8 @@ def _execute(query: str) -> dict[str, Any]:
         return result
 
 
-@legacy_mcp.tool()
-def run_sql(query: str) -> dict[str, Any]:
+@mcp.tool()
+async def run_sql(query: str) -> dict[str, Any]:
     """읽기전용 SQL을 `research` 스키마에 대해 실행한다.
 
     ## 반드시 지킬 3가지 (틀리면 답 자체가 틀린다)
@@ -578,7 +529,7 @@ def run_sql(query: str) -> dict[str, Any]:
     - 답변 끝에 사용한 SQL을 ```sql 코드블록으로 항상 보여줘라 — 사용자가
       DB 클라이언트에 붙여넣어 전체 데이터를 직접 추출할 수 있게.
     """
-    return _execute(query)
+    return await asyncio.to_thread(_execute, query)
 
 
 # ---------------------------------------------------------------------------
@@ -659,8 +610,8 @@ def _read_doc(relative: str) -> str | None:
     return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("{%"))
 
 
-@legacy_mcp.tool()
-def describe_data(topic: str = "") -> dict[str, Any]:
+@mcp.tool()
+async def describe_data(topic: str = "") -> dict[str, Any]:
     """데이터 설명서와 DB 에서 실측한 기간(live_ranges)을 돌려준다.
 
     사용자가 "어떤 데이터가 있어?", "이 데이터가 뭐야?", 컬럼 뜻·단위·주의점·기간을
@@ -675,6 +626,10 @@ def describe_data(topic: str = "") -> dict[str, Any]:
     gis 는 조회할 수 없는 소개용 자료(토지피복도 등)를 포함하니 조회 가능 여부를 문서대로 구분해 답하라.
     문서의 기간 서술이 live_ranges 와 다르면 live_ranges 를 따르라. 문서에 없는 내용은 지어내지 마라.
     """
+    return await asyncio.to_thread(_describe_data, topic)
+
+
+def _describe_data(topic: str) -> dict[str, Any]:
     key = (topic or "overview").strip().lower().replace("_", "-")
     if key not in DATA_TOPICS and key not in DATA_CATEGORIES:  # 뷰 이름(smp_hourly 등)으로 물어도 그 주제로 보낸다
         key = next((t for t, (_, views) in DATA_TOPICS.items()
@@ -702,123 +657,6 @@ def describe_data(topic: str = "") -> dict[str, Any]:
     return result
 
 
-@workflow_mcp.tool()
-def plan_query(
-    question: str,
-    workflow_id: str | None = None,
-    answers: dict[str, str] | None = None,
-) -> dict[str, Any]:
-    """질문을 구체화하고 승인할 조건과 SQL을 계획한다.
-
-    첫 호출도 질문에 명시된 조건을 answers에 이름과 값으로 전달한다.
-    예보 조건 예: {"시도":"서울특별시","시군구":"중구","읍면동":"필동",
-    "예보종":"단기예보","요소":"1시간기온","시작월":"202301","종료월":"202301","출력":"원시 CSV"}.
-    추가 답변은 반환된 동일 workflow_id와 answers로 다시 호출한다.
-    needs_clarification이면 질문을 그대로 전달한다. awaiting_confirmation이면
-    조건, SQL, 승인 URL을 보여주고 브라우저 처리 뒤 채팅으로 돌아와 승인 여부를
-    알려 달라고 안내한다. 이 도구는 스키마·파일 존재를 검증하지만 승인 대상 SQL을 실행하지 않는다.
-    """
-    collection = workflow_collection()
-    now = utcnow()
-    if workflow_id is None:
-        doc, workflow_id = new_workflow(question, now)
-        doc["answers"] = dict(answers or {})
-        collection.insert_one(doc)
-        revision = doc["revision"]
-    else:
-        live_query = {
-            "_id": workflow_id,
-            "status": "clarifying",
-            "expires_at": {"$gt": now},
-        }
-        doc = collection.find_one(live_query)
-        if doc is None:
-            raise RuntimeError("구체화할 workflow가 없거나 만료됐습니다.")
-        revision = doc["revision"]
-        merged = {**doc.get("answers", {}), **(answers or {})}
-        update_query = {
-            **live_query,
-            "revision": revision,
-            "expires_at": {"$gt": utcnow()},
-        }
-        changed = collection.update_one(
-            update_query,
-            {"$set": {"answers": merged}, "$inc": {"revision": 1}},
-        )
-        if changed.matched_count != 1:
-            raise RuntimeError("workflow가 만료됐거나 이미 다음 단계로 진행됐습니다.")
-        doc["answers"] = merged
-        revision += 1
-    try:
-        decision = plan_with_openai(
-            doc["question"], doc.get("answers", {}), _fetch_schema_markdown()
-        )
-        decision = _prepare_forecast_decision(decision)
-    except Exception as exc:
-        fail_planning(collection, workflow_id, revision, type(exc).__name__, utcnow())
-        raise
-    try:
-        return save_decision(
-            collection,
-            workflow_id,
-            revision,
-            decision,
-            os.environ["ENERGY_MCP_APPROVAL_BASE_URL"],
-            utcnow(),
-        )
-    except ValueError as exc:
-        fail_planning(collection, workflow_id, revision, type(exc).__name__, utcnow())
-        raise
-
-
-@workflow_mcp.tool()
-def execute_query(workflow_id: str) -> dict[str, Any]:
-    """사용자가 승인했다고 채팅에 알린 뒤 저장 SQL을 정확히 한 번 실행한다.
-
-    호출자가 SQL을 전달할 수 없으며 승인 전, 만료, 거절, 재실행은 거부한다.
-    """
-    collection = workflow_collection()
-    stored = claim_workflow(collection, workflow_id)
-    if stored is None:
-        raise RuntimeError("승인됐고 실행 가능한 workflow가 아닙니다.")
-    started_ns = time.monotonic_ns()
-    sql = stored.get("sql")
-    sql_sha256 = stored.get("sql_sha256")
-    approval_sql_sha256 = stored.get("approval_sql_sha256")
-    if (
-        not isinstance(sql, str)
-        or not isinstance(sql_sha256, str)
-        or sql_sha256 != approval_sql_sha256
-        or _hash(sql) != sql_sha256
-    ):
-        duration_ms = (time.monotonic_ns() - started_ns) // 1_000_000
-        finish_workflow(
-            collection,
-            workflow_id,
-            None,
-            "sql_integrity_error",
-            duration_ms,
-            utcnow(),
-        )
-        raise RuntimeError("승인된 SQL이 변경됐습니다. 새 workflow를 만드세요.")
-    try:
-        result = _execute(sql)
-    except Exception as exc:
-        duration_ms = (time.monotonic_ns() - started_ns) // 1_000_000
-        finish_workflow(
-            collection, workflow_id, None, type(exc).__name__, duration_ms, utcnow()
-        )
-        raise
-    duration_ms = (time.monotonic_ns() - started_ns) // 1_000_000
-    finish_workflow(collection, workflow_id, result, None, duration_ms, utcnow())
-    return {
-        **result,
-        "request_summary": stored["summary"],
-        "executed_sql": sql,
-        "workflow_id": workflow_id,
-    }
-
-
 # ---------------------------------------------------------------------------
 # 스키마 리소스
 # ---------------------------------------------------------------------------
@@ -835,9 +673,8 @@ def _collection_available_months(forecast):
             return []
 
 
-@legacy_mcp.tool()
-@workflow_mcp.tool()
-def collect_forecast(forecast: ForecastRequest, confirmed: bool = False) -> dict[str, Any]:
+@mcp.tool()
+async def collect_forecast(forecast: ForecastRequest, confirmed: bool = False) -> dict[str, Any]:
     """NAS 예보 누락 월을 확인하고 사용자 요청이 확정되면 기존 수집기를 실행한다.
 
     forecast에 예보종·시도·시군구·읍면동·요소·from_ym·to_ym을 전달한다.
@@ -845,6 +682,10 @@ def collect_forecast(forecast: ForecastRequest, confirmed: bool = False) -> dict
     로그인 정보는 서버 계정으로 처리하며 인자로 받지 않는다. 한 요청은 최대 12개월이다.
     running이면 job_id로 forecast_collection_status를 확인하고, 완료되면 다시 조회한다.
     """
+    return await asyncio.to_thread(_collect_forecast, forecast, confirmed)
+
+
+def _collect_forecast(forecast: ForecastRequest, confirmed: bool) -> dict[str, Any]:
     region = weather.validate_runtime_scope(forecast)
     forecast = forecast.model_copy(update={'sigungu': region['Level2']})
     available = set(_collection_available_months(forecast))
@@ -859,58 +700,10 @@ def collect_forecast(forecast: ForecastRequest, confirmed: bool = False) -> dict
     return weather.start_collection(forecast, missing)
 
 
-@legacy_mcp.tool()
-@workflow_mcp.tool()
-def forecast_collection_status(job_id: str) -> dict[str, Any]:
+@mcp.tool()
+async def forecast_collection_status(job_id: str) -> dict[str, Any]:
     """실제 수집 작업의 상태·검증된 월·자료 행 수를 확인한다. 완료되면 다시 조회한다."""
-    return weather.collection_status(job_id)
-
-def _prepare_forecast_decision(decision):
-    """예보 파일 존재를 확인하고 승인할 SQL은 구조화된 조건에서 만든다."""
-    forecast = getattr(decision, "forecast", None)
-    if decision.status != "ready" or forecast is None:
-        return decision
-    with _readonly_cursor(_require_dsn(), _env_int(TIMEOUT_ENV, DEFAULT_TIMEOUT_S)) as cur:
-        try:
-            # Match human spacing, then retain the real NAS folder name (including its spaces).
-            cur.execute("SELECT DISTINCT sigungu_name FROM research.forecast_regions(%s,%s) "
-                        "WHERE regexp_replace(sigungu_name,'[[:space:]]','','g') = "
-                        "regexp_replace(%s,'[[:space:]]','','g') AND dong_name = %s",
-                        (forecast.forecast_type, forecast.sido, forecast.sigungu, forecast.dong))
-            regions = cur.fetchall()
-            if len(regions) == 1:
-                forecast = forecast.model_copy(update={'sigungu': regions[0][0]})
-                decision = decision.model_copy(update={'forecast': forecast})
-            names = (forecast.forecast_type, forecast.sido, forecast.sigungu,
-                     forecast.dong, forecast.element)
-            cur.execute("SELECT month FROM research.forecast_months(%s,%s,%s,%s,%s)", names)
-            months = sorted(row[0] for row in cur.fetchall())
-        except psycopg2.Error as exc:
-            if exc.pgcode != "22023":
-                raise
-            return PlannerDecision(status="needs_clarification", questions=[exc.diag.message_primary])
-        requested = []
-        year, month = int(forecast.from_ym[:4]), int(forecast.from_ym[4:])
-        while f"{year:04d}{month:02d}" <= forecast.to_ym:
-            requested.append(f"{year:04d}{month:02d}")
-            year, month = (year + 1, 1) if month == 12 else (year, month + 1)
-        missing = sorted(set(requested) - set(months))
-        if missing:
-            available = f"{months[0]}~{months[-1]}" if months else "없음"
-            return PlannerDecision(status="needs_clarification", questions=[
-                f"{forecast.dong} {forecast.element}: 요청 {forecast.from_ym}~{forecast.to_ym} 중 "
-                f"예보 CSV가 없는 월은 {', '.join(missing)}입니다. 제공 범위: {available}. "
-                "조회할 기간을 다시 지정해 주세요."
-            ])
-        query = cur.mogrify(
-            "SELECT * FROM research.forecast(forecast_type => %s, dong => %s, element => %s, "
-            "from_ym => %s, to_ym => %s, sido_filter => %s, sigungu_filter => %s)",
-            (forecast.forecast_type, forecast.dong, forecast.element, forecast.from_ym,
-             forecast.to_ym, forecast.sido, forecast.sigungu),
-        ).decode()
-        if decision.sql:
-            query = f"WITH forecast_data AS ({query}) {decision.sql}"
-    return decision.model_copy(update={"sql": query})
+    return await asyncio.to_thread(weather.collection_status, job_id)
 
 
 _SCHEMA_QUERY = """
@@ -974,7 +767,7 @@ def _render_schema_markdown(table_rows: list[tuple]) -> str:
     return "\n".join(lines)
 
 
-@legacy_mcp.resource(RESOURCE_URI)
+@mcp.resource(RESOURCE_URI)
 def schema_dictionary() -> str:
     """`research` 스키마의 뷰·컬럼·COMMENT를 DB에서 직접 읽어 마크다운으로 낸다.
 
@@ -984,50 +777,22 @@ def schema_dictionary() -> str:
     return _fetch_schema_markdown()
 
 
-@workflow_mcp.custom_route("/health", methods=["GET"])
-async def workflow_health(request):
-    try:
-        collection = workflow_collection()
-        collection.database.client.admin.command("ping")
-        with _readonly_cursor(_require_dsn(), _env_int(TIMEOUT_ENV, DEFAULT_TIMEOUT_S)) as cur:
-            cur.execute("SELECT 1")
-    except Exception:
-        return PlainTextResponse("unavailable", status_code=503)
-    return PlainTextResponse("ok", status_code=200)
-
-
-async def _run_workflow_streamable_http() -> None:
-    """Run the formal HTTP service without logging bearer-token URLs."""
-    config = uvicorn.Config(
-        workflow_mcp.streamable_http_app(),
-        host=workflow_mcp.settings.host,
-        port=workflow_mcp.settings.port,
-        log_level=workflow_mcp.settings.log_level.lower(),
-        access_log=False,
-    )
-    await uvicorn.Server(config).serve()
-
-
 def main() -> None:
     # stdio(기본) 외에 streamable-http 를 지원한다 — LibreChat 처럼 별도
     # 컨테이너에서 접속하는 클라이언트용. (mcp SDK 1.29 는 FASTMCP_* 환경변수를
     # 읽지 않아 settings 에 직접 넣는다. 기본 바인드는 127.0.0.1:8000)
     transport = os.environ.get("ENERGY_MCP_TRANSPORT", "stdio")
-    selected_mcp = server_for_mode(os.environ.get("ENERGY_MCP_MODE", "legacy"))
     if transport != "stdio":
         from mcp.server.transport_security import TransportSecuritySettings
 
-        selected_mcp.settings.host = os.environ.get("ENERGY_MCP_HOST", "127.0.0.1")
-        selected_mcp.settings.port = int(os.environ.get("ENERGY_MCP_PORT", "8000"))
+        mcp.settings.host = os.environ.get("ENERGY_MCP_HOST", "127.0.0.1")
+        mcp.settings.port = int(os.environ.get("ENERGY_MCP_PORT", "8000"))
         # 기본 DNS rebinding 보호는 Host 가 localhost 가 아니면 421 을 준다.
         # 이 포트는 도커 내부망 전용(호스트 미공개)이라 보호가 불필요하다.
-        selected_mcp.settings.transport_security = TransportSecuritySettings(
+        mcp.settings.transport_security = TransportSecuritySettings(
             enable_dns_rebinding_protection=False
         )
-    if transport == "streamable-http" and selected_mcp is workflow_mcp:
-        asyncio.run(_run_workflow_streamable_http())
-        return
-    selected_mcp.run(transport=transport)
+    mcp.run(transport=transport)
 
 
 if __name__ == "__main__":

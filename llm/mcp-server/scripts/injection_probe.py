@@ -13,7 +13,7 @@ import sys
 
 from energy_mcp import server as s
 
-run_sql = getattr(s.run_sql, "fn", s.run_sql)
+run_sql = s._execute  # run_sql 도구(async)와 같은 몸통: 단일 문장 검사 + 읽기전용 세션
 
 # (이름, SQL) — 전부 거부(예외)돼야 한다.
 MUST_FAIL = [
