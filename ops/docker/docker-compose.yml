@@ -112,7 +112,7 @@ services:
   pv-deployer:
     # GitHub Actions(.github/workflows/docker-publish.yml)가 빌드해 GHCR 에 올린 이미지.
     # 서버는 `docker compose pull && docker compose up -d` 만 한다.
-    image: ghcr.io/energy-ai-transformation/energy-data-pipeline:latest
+    image: ${PIPELINE_IMAGE:-ghcr.io/energy-ai-transformation/energy-data-pipeline:latest}
     container_name: pv-deployer
     # 서버(코드 없음)는 compose 옆 .env, 저장소 체크아웃은 루트 .env 를 쓴다.
     env_file:
@@ -124,6 +124,8 @@ services:
       - PREFECT_API_URL=http://pv-prefect-server:4200/api
       - TZ=Asia/Seoul
     working_dir: /app
+    volumes:
+      - /mnt/nvme/Energy-Data-pipeline/data:/app/data
     depends_on:
       pv-prefect-server:
         condition: service_healthy

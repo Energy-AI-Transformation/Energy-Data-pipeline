@@ -22,6 +22,7 @@ from prefect.utilities.importtools import import_object
 
 PREFECT_API_URL = os.getenv("PREFECT_API_URL", "http://pv-prefect-server:4200/api")
 DOCKER_NETWORK = os.getenv("PREFECT_DOCKER_NETWORK", "pv-pipeline-network")
+PIPELINE_IMAGE = os.getenv("PIPELINE_IMAGE", "ghcr.io/energy-ai-transformation/energy-data-pipeline:latest")
 # 비밀번호가 들어 있으므로 기본값을 두지 않는다 — 등록 시점(get_job_variables)에 검사
 PV_DATABASE_URL = os.getenv("PV_DATABASE_URL", "")
 
@@ -60,7 +61,7 @@ def get_job_variables():
     if missing:
         raise RuntimeError(f".env 에 {', '.join(missing)} 가 없습니다 — 빈 DB URL 로 배포를 등록하지 않습니다")
     return {
-        "image": "ghcr.io/energy-ai-transformation/energy-data-pipeline:latest",
+        "image": PIPELINE_IMAGE,
         "image_pull_policy": "Never",
         "auto_remove": True,
         "env": {
@@ -69,6 +70,8 @@ def get_job_variables():
             "PV_DATABASE_URL": PV_DATABASE_URL,
             "DB_URL": PV_DATABASE_URL,
             "DEMAND_DB_URL": DEMAND_DB_URL,
+            "SAFETYDATA_API_KEY": os.getenv("SAFETYDATA_API_KEY", ""),
+            "KDH_DATA_DIR": "/app/data/kdh",
             "SLACK_WEBHOOK_URL": SLACK_WEBHOOK_URL,
             "NAMDONG_WIND_KEY": NAMDONG_WIND_KEY,
             "NAMDONG_START_DATE": NAMDONG_START_DATE,
@@ -116,7 +119,7 @@ async def ensure_work_pool(pool_name: str = "pv-pool") -> None:
 
     # 표준 Docker worker template + 기본값 설정
     base_job_template = DockerWorker.get_default_base_job_template()
-    base_job_template["variables"]["properties"]["image"]["default"] = "ghcr.io/energy-ai-transformation/energy-data-pipeline:latest"
+    base_job_template["variables"]["properties"]["image"]["default"] = PIPELINE_IMAGE
     base_job_template["variables"]["properties"]["image_pull_policy"]["default"] = "Never"
 
     async with get_client() as client:
@@ -147,6 +150,14 @@ async def ensure_work_pool(pool_name: str = "pv-pool") -> None:
 # =======================================================================
 
 DEPLOYMENTS = [
+    {
+        "flow": "pipeline.prefect_flows.heat_flow.daily_kdh_production_flow",
+        "name": "daily-kdh-production",
+        "cron": "0 13 * * *",
+        "label": "매일 13:00 (한국지역난방공사 생산실적)",
+        "tags": ["heat", "kdh", "daily"],
+        "description": "Slack 승인 없이 전날·당일 생산실적 수집, CSV/XLSX 보존 및 DB 증분 적재",
+    },
     {
         "flow": "pipeline.prefect_flows.prefect_pipeline.daily_weather_collection_flow",
         "name": "daily-weather-collection",
