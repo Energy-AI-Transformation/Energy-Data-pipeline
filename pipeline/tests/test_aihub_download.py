@@ -58,6 +58,7 @@ def test_async_transfers_resume_verified_and_skip_existing(tmp_path, monkeypatch
 
 
 def test_corrupt_ready_is_never_published(tmp_path, monkeypatch):
+    monkeypatch.setattr(collector, "ROOT", tmp_path)
     monkeypatch.setattr(collector, "check_nas", lambda stat: None)
     ready = tmp_path / "485627.ready"
     ready.write_bytes(b"invalid")
