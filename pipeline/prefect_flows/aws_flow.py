@@ -23,6 +23,7 @@ KST = ZoneInfo("Asia/Seoul")
 BATCH = 24
 MAX_HOURS = 10000
 DEFAULT_HOURS = 2000
+LIVE_RESERVE_HOURS = 24
 MISSING = {-99.0, -99.9, -999.0, -999.9, -9999.0}
 
 
@@ -106,15 +107,20 @@ def write_stations(conn, stations, current):
         return {r[0] for r in cur.fetchall()}
 
 
-def progress(conn):
+def progress(conn, end, max_hours):
     with conn, conn.cursor() as cur:
         cur.execute("SELECT pg_try_advisory_lock(71348, 1)")
         if not cur.fetchone()[0]:
             raise RuntimeError("AWS collection already running")
-        cur.execute("""SELECT greatest(coalesce(max(ts)+interval '1 hour',%s),%s),
-            count(*) FILTER(WHERE collected_at >= date_trunc('day',now(),'Asia/Seoul'))
-            FROM catalog.aws_hourly_collection""", (FIRST, FIRST))
-        return cur.fetchone()
+        cur.execute("""SELECT count(*) FROM catalog.aws_hourly_collection
+            WHERE collected_at >= date_trunc('day',now(),'Asia/Seoul')""")
+        used = cur.fetchone()[0]
+        limit = min(max_hours, max(0, MAX_HOURS - LIVE_RESERVE_HOURS - used))
+        # Live hours can be recorded ahead of the historical backfill cursor.
+        cur.execute("""SELECT h FROM generate_series(%s::timestamp,%s::timestamp,interval '1 hour') h
+            WHERE NOT EXISTS (SELECT 1 FROM catalog.aws_hourly_collection c WHERE c.ts=h)
+            ORDER BY h LIMIT %s""", (FIRST, end, limit))
+        return [row[0] for row in cur.fetchall()]
 
 
 def store(conn, hours, results):
@@ -142,8 +148,8 @@ async def aws_hourly_collection(max_hours: int = DEFAULT_HOURS):
             cur.execute("SELECT current_database(),current_user")
             if cur.fetchone() != ("energy_timeseries", "timeseries_writer"):
                 raise RuntimeError("invalid AWS destination")
-        start, used = await asyncio.to_thread(progress, conn)
-        limit = min(max_hours, max(0, MAX_HOURS - used), max(0, (end - start) // HOUR + 1))
+        pending_hours = await asyncio.to_thread(progress, conn, end, max_hours)
+        limit = len(pending_hours)
         if not limit:
             return 0
         total = 0
@@ -151,9 +157,9 @@ async def aws_hourly_collection(max_hours: int = DEFAULT_HOURS):
                                           timeout=aiohttp.ClientTimeout(total=60)) as session:
             current = await fetch_stations(session, key, end)
             known = await asyncio.to_thread(write_stations, conn, current, True)
-            print(f"AWS: {start:%Y-%m-%d %H}:00 ~ {start+(limit-1)*HOUR:%Y-%m-%d %H}:00, {limit} hours")
+            print(f"AWS: {pending_hours[0]:%Y-%m-%d %H}:00 ~ {pending_hours[-1]:%Y-%m-%d %H}:00, {limit} missing hours")
             for offset in range(0, limit, BATCH):
-                hours = [start + i * HOUR for i in range(offset, min(offset + BATCH, limit))]
+                hours = pending_hours[offset:offset + BATCH]
                 bodies = await asyncio.gather(*(fetch(session, "awsh.php", key, tm=ts.strftime("%Y%m%d%H%M")) for ts in hours))
                 results = [parse_hour(body, ts) for ts, body in zip(hours, bodies)]
                 for ts, rows in zip(hours, results):
