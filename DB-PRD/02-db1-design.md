@@ -234,6 +234,8 @@ DB1 안을 **스키마(폴더) 3개**로 나눈다.
 
 원본: `pipeline/fetch_data/config/station_list.csv` + 기상청 지점 정보. 값 테이블은 이름이 아니라 **`station_id` 로** 연결한다.
 
+`catalog.asos_daily_collection`은 ASOS 일일 보완 적재 완료일을 관리한다. 최신 정시 관측과 별도의 일일 복구 커서다.
+
 ### 4-8. `catalog.heat_supply_branch` — 열수요 지사
 
 지금 `demand.heat_demand_location` 과 `hub.weather_station` 이 **같은 19개 지사**를 따로 들고 있다. 하나로 합친다. 이름에서 "weather" 를 뺀다.

@@ -4,7 +4,7 @@
 
 | DB | 컨테이너 | 기본 테이블 | 현재 접속 범위 |
 |---|---|---|---|
-| [energy_timeseries](../ops/sql/next/timeseries.sql) | timeseries-db | catalog 12개, 기본 시계열 15개와 충전 상태 1개 | 127.0.0.1 포트 5438 |
+| [energy_timeseries](../ops/sql/next/timeseries.sql) | timeseries-db | catalog 13개, 기본 시계열 15개와 충전 상태 1개 | 127.0.0.1 포트 5438 |
 | [energy_gis](../ops/sql/next/gis.sql) | gis-db | map 5개, power_grid 3개, facility 5개, restricted 2개 | 전용 Docker 네트워크 내부 |
 | [energy_document](../ops/sql/next/document.sql) | document-db | source 4개, document 3개, image 4개 | 127.0.0.1 포트 5439 |
 
@@ -190,3 +190,5 @@ docker run --rm --network pv-pipeline-network -e PREFECT_API_URL=http://energy-p
 - [사용자 서비스](../ops/systemd/aihub-514-download.service)는 설치해 두었다. 처음 받은 응답은 HTTP 502와 계정 신청·승인 필요 안내였다. 종료 코드 77은 자동 재시도하지 않는다. [출처 등록 SQL](../ops/sql/next/register_514.sql)은 DB3에 blocked 상태를 최초 기록하며 이후 승인 상태를 덮어쓰지 않는다.
 - AI Hub 계정 승인 확인 후 `systemctl --user start aihub-514-download.service`로 시작한다. `journalctl --user -fu aihub-514-download.service`에서 확인한다. 첫 라벨 한 개가 검증되면 최대 두 개씩 비동기 전송한다. 71348과 같이 ZIP CRC를 검사하고 SHA-256을 기록한다. 완료 시 데이터 폴더에서 `sha256sum -c SHA256SUMS.downloaded`로 42개를 확인한다.
 - DB3 등록 상태와 실제 이용 조건은 별도로 갱신한다. 수집기가 학습·검색 권한을 켜거나 이미지를 SeaweedFS에 복제하지 않는다. [공개 명세](https://www.aihub.or.kr/aihubdata/data/view.do?aihubDataSe=ty&currMenu=&dataSetSn=514&topMenu=)의 facility_id는 설비 식별자다. DB2의 변전소 ID와 동일하다는 근거가 없다.
+
+2026-12-21 `hourly-weather-live` 배포를 추가해 매시 15분 최신 ASOS·AWS·GK2A 정시 관측을 함께 수집한다. 기존 AWS 및 GK2A 과거 수집과 ASOS 일일 보완은 독립적으로 운영한다. ASOS 기존 일일 완료일은 `catalog.asos_daily_collection`에 기록하고 최신 관측을 별도로 적재한다.
