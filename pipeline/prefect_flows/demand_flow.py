@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime
 
 from prefect import flow, task
@@ -30,7 +31,9 @@ async def unified_demand_collection_flow(force_hourly: bool = False) -> dict[str
         engine = get_demand_engine()
         demand_5min = await run_demand_collection_task(engine)
         demand_weather_1h = 0
-        if force_hourly or datetime.now().minute < 10:
+        # DB1 에는 demand_weather_1h 테이블이 없다. research.demand_weather_1h 뷰가 대신한다.
+        hourly_due = force_hourly or datetime.now().minute < 10
+        if hourly_due and os.getenv("ENERGY_DB1") != "1":
             demand_weather_1h = run_hourly_aggregation_task(
                 engine, recover=force_hourly
             )

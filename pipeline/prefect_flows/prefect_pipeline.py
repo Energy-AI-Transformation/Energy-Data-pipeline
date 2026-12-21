@@ -4,12 +4,17 @@ Prefect ETL Pipeline
 일일 기상 데이터 수집 파이프라인
 """
 
+import os
 import sys
 from pathlib import Path
 from datetime import datetime, timedelta
 
 from prefect import task, flow
 import pandas as pd
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from pipeline.fetch_data.common.db_base import get_engine
 
 # 상위 디렉토리를 sys.path에 추가
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -28,14 +33,36 @@ from pipeline.prefect_flows.notify_tasks import notify_slack_failure, notify_sla
 # 기상 데이터 수집 Tasks
 # ==============================
 
-@task(name="기상 데이터 수집", retries=3, retry_delay_seconds=300)
-async def collect_weather_data(date_str: str) -> pd.DataFrame:
+def _retry_weather(task, task_run, state):
+    return not isinstance(state.result(raise_on_failure=False), PermissionError)
+
+
+def _weather_range(yesterday, latest):
+    # 999행 제한. 한 요청에 최대 31일씩 가장 오래된 미수집일부터 복구한다.
+    start = min(yesterday, latest + timedelta(days=1)) if latest else yesterday
+    end = min(yesterday, start + timedelta(days=30))
+    return start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
+
+
+def _last_day():
+    query = ("SELECT max(ts) FROM timeseries.weather_asos_1h" if os.getenv("ENERGY_DB1") == "1"
+             else "SELECT max(timestamp) FROM public.weather_asos")
+    try:
+        with get_engine().connect() as conn:
+            return conn.execute(text(query)).scalar()
+    except SQLAlchemyError:
+        print("기상 최종 시각 조회 실패. 전날 CSV 수집은 계속합니다.")
+        return None
+
+
+@task(name="기상 데이터 수집", retries=3, retry_delay_seconds=300, retry_condition_fn=_retry_weather)
+async def collect_weather_data(date_str: str, end: str | None = None) -> pd.DataFrame:
     """특정 날짜의 기상 데이터를 수집합니다."""
     print(f"\n{'='*60}")
     print(f"기상 데이터 수집: {date_str}")
     print(f"{'='*60}\n")
 
-    df = await select_data_async(station_ids, date_str, date_str)
+    df = await select_data_async(station_ids, date_str, end or date_str)
 
     if df.empty:
         raise ValueError(f"날짜 {date_str}에 대해 수집된 데이터가 없습니다.")
@@ -113,19 +140,19 @@ def daily_weather_collection_flow(target_date: str | None = None):
     """
     if target_date is None:
         yesterday = datetime.now() - timedelta(days=1)
-        target_date = yesterday.strftime("%Y%m%d")
+        start, target_date = _weather_range(yesterday, _last_day())
     else:
-        target_date = normalize_date_format(target_date)
+        start = target_date = normalize_date_format(target_date)
 
     print(f"\n{'='*60}")
     print("일일 기상 데이터 수집 플로우 시작")
-    print(f"수집 대상 날짜: {target_date}")
+    print(f"수집 대상 날짜: {start} ~ {target_date}")
     print(f"실행 시각: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print(f"{'='*60}\n")
 
     try:
         # 1. 데이터 수집
-        df_future = collect_weather_data.submit(target_date)
+        df_future = collect_weather_data.submit(start, target_date)
 
         # 2. 원본 컬럼 정규화
         df_processed_future = process_missing_values.submit(df_future)

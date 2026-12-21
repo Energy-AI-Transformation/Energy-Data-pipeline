@@ -34,7 +34,7 @@ def test_unified_demand_deployment_registers_complete_contract(monkeypatch):
     schedule = captured["schedules"][0]
     assert captured["flow"] is flow
     assert captured["name"] == "unified-demand-collection"
-    assert captured["work_pool_name"] == "pv-pool"
+    assert captured["work_pool_name"] == "energy-pool"
     assert captured["entrypoint"] == (
         "pipeline/prefect_flows/demand_flow.py:unified_demand_collection_flow"
     )
@@ -251,3 +251,29 @@ def test_unified_flow_notifies_and_reraises_boundary_failures(
     assert notifications == [
         ("Unified Demand Collection", f"RuntimeError: {failing_stage} failure")
     ]
+
+
+def test_db1_job_routes_all_collectors_together(monkeypatch):
+    from pipeline.prefect_flows import deploy
+
+    monkeypatch.setenv("ENERGY_DB1", "1")
+    monkeypatch.delenv("TIMESERIES_DB_URL", raising=False)
+    with pytest.raises(RuntimeError, match="TIMESERIES_DB_URL"):
+        deploy.get_job_variables()
+    monkeypatch.setenv("TIMESERIES_DB_URL", "postgresql://postgres:x@timeseries-db/energy_timeseries")
+    with pytest.raises(RuntimeError, match="timeseries_writer"):
+        deploy.get_job_variables()
+    url = "postgresql://timeseries_writer:x@timeseries-db/energy_timeseries"
+    monkeypatch.setenv("TIMESERIES_DB_URL", url)
+    job = deploy.get_job_variables()
+    assert job["env"]["ENERGY_DB1"] == "1"
+    assert {job["env"][k] for k in ("PV_DATABASE_URL", "DB_URL", "DEMAND_DB_URL")} == {url}
+    assert job["networks"] == [deploy.DOCKER_NETWORK, "energy-db-next_default"]
+    monkeypatch.setenv("TIMESERIES_DB_URL", url.replace(":x@", "@"))
+    monkeypatch.delenv("DB1_PGPASS_FILE", raising=False)
+    with pytest.raises(RuntimeError, match="DB1_PGPASS_FILE"):
+        deploy.get_job_variables()
+    monkeypatch.setenv("DB1_PGPASS_FILE", "/private/writer.pgpass")
+    job = deploy.get_job_variables()
+    assert job["env"]["PGPASSFILE"] == "/run/secrets/db1.pgpass"
+    assert "/private/writer.pgpass:/run/secrets/db1.pgpass:ro" in job["volumes"]

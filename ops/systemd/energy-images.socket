@@ -1,0 +1,8 @@
+[Unit]
+Description=Local PV image S3 endpoint
+
+[Socket]
+ListenStream=127.0.0.1:9000
+
+[Install]
+WantedBy=sockets.target

@@ -1,6 +1,6 @@
 # energy-mcp
 
-호스팅 LibreChat에서 PostgreSQL `research` 스키마를 읽기전용으로 조회하는 MCP 서버입니다.
+호스팅 LibreChat에서 PostgreSQL `mcp` 스키마를 읽기전용으로 조회하는 MCP 서버입니다.
 도구는 `run_sql`, `describe_data`, `collect_forecast`, `forecast_collection_status` 넷이고,
 AI가 SQL을 직접 작성해 즉시 실행합니다. (2026-10-06~21에 쓴 계획기+브라우저 승인 방식
 `workflow` 모드는 2026-12에 삭제했습니다. 필요하면 git 역사에서 찾습니다.)
@@ -9,6 +9,9 @@ AI가 SQL을 직접 작성해 즉시 실행합니다. (2026-10-06~21에 쓴 계�
 조회가 이벤트 루프를 막아 다른 사람의 요청까지 멈추게 하지 않기 위해서입니다.
 
 ## 조회
+
+[DB1 및 DB2 운영 연결](../../DB-PRD/06-mcp.md)에 공개 뷰, 역할과 배포·복구 방법을 정리했습니다.
+조회 SQL은 `mcp.plants`와 같은 이름을 사용합니다. NAS 예보 함수는 `research.forecast` 등 기존 이름을 유지합니다.
 
 LibreChat은 Streamable HTTP로 연결합니다. 서버 안내문(`INSTRUCTIONS`)은 일하는 방식과
 데이터 지도(뷰 이름·내용)를 담고, 기간처럼 변하는 값은 넣지 않습니다. 데이터 자체에 대한 질문은

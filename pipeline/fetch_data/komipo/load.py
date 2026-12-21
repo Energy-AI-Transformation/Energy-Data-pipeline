@@ -45,6 +45,7 @@ import pandas as pd
 from sqlalchemy import text
 
 from pipeline.fetch_data.common.db_base import get_engine
+from pipeline.fetch_data.common.generation_core import upsert_db1, use_db1
 from pipeline.fetch_data.common.logger import get_logger
 from pipeline.fetch_data.common.paths import DATA_DIR
 
@@ -168,6 +169,12 @@ def run(dry: bool = False, since: "pd.Timestamp | None" = None) -> int:
         logger.info(f"  {k}: {v:,}")
 
     eng = get_engine()
+    if use_db1() and not dry:
+        # DB1 은 설비를 만들지도, 기존 값을 지우지도 않는다. 한 트랜잭션이라 모르는 설비가 있으면 전부 취소된다.
+        rows = d[["timestamp", "fuel_type"]].assign(plant_name=d["source_key"], generation=d["gen_kwh"])
+        with eng.begin() as conn:
+            return sum(upsert_db1(conn, g, operator=OPERATOR, fuels=(fuel,), source=SOURCE)
+                       for fuel, g in rows.groupby("fuel_type"))
     total = 0
     for (sk, fuel), g in d.groupby(["source_key", "fuel_type"]):
         site = g["siteterm"].iloc[0]

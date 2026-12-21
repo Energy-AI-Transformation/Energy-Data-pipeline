@@ -35,13 +35,31 @@ logger = get_logger(__name__)
 
 LEGACY_ENV = "SMP_LEGACY_DB_URL"
 
+# 개인 DB 는 옛 스키마 그대로다. 원천이 DB1 이면 옛 이름·지역 코드로 되돌려 읽는다.
+_REGION = "CASE region WHEN 'mainland' THEN 'land' ELSE region END AS region"
+_DB1_SOURCES = {
+    "smp_hourly": f"(SELECT ts AS timestamp, {_REGION}, price FROM timeseries.smp_1h) AS s",
+    "smp_realtime_jeju": (
+        "(SELECT ts AS timestamp, 'jeju' AS region, price, is_confirmed"
+        " FROM timeseries.smp_jeju_realtime_15min) AS s"
+    ),
+    "smp_weighted_avg": (
+        f"(SELECT period_type, period, {_REGION}, price_type, weighted_avg"
+        " FROM timeseries.smp_weighted_avg) AS s"
+    ),
+}
+
+
+def _source(table: str) -> str:
+    return _DB1_SOURCES[table] if C.use_db1() else table
+
 
 def _read_since(src_engine, table: str, since) -> pd.DataFrame:
     """공통 DB에서 since(timestamp) 이후 행을 읽는다. since=None이면 전량."""
     if since is None:
-        return pd.read_sql(text(f"SELECT * FROM {table}"), src_engine)
+        return pd.read_sql(text(f"SELECT * FROM {_source(table)}"), src_engine)
     return pd.read_sql(
-        text(f"SELECT * FROM {table} WHERE timestamp > :since"),
+        text(f"SELECT * FROM {_source(table)} WHERE timestamp > :since"),
         src_engine,
         params={"since": since},
     )
@@ -53,13 +71,13 @@ def _sync_table(src_engine, dst_engine, table: str, upsert_fn, ts_keyed: bool) -
         since = C.get_max_timestamp(dst_engine, table)
         df = _read_since(src_engine, table, since)
     else:
-        df = pd.read_sql(text(f"SELECT * FROM {table}"), src_engine)
+        df = _read_since(src_engine, table, None)
     if "id" in df.columns:
         df = df.drop(columns=["id"])
     if df.empty:
         logger.info(f"[legacy_sync] {table}: 신규 없음")
         return 0
-    n = upsert_fn(df, engine=dst_engine)
+    n = upsert_fn(df, engine=dst_engine, db1=False)
     logger.info(f"[legacy_sync] {table}: {n}행 동기화")
     return n
 

@@ -21,6 +21,8 @@ dependencies = [
     "workalendar>=17.0.0",
     "beautifulsoup4>=4.12",
     "lxml>=5.0",
+    "ipykernel>=7.3.0",
+    "folium>=0.20.0",
 ]
 
 [dependency-groups]

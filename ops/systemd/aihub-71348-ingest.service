@@ -1,0 +1,15 @@
+[Unit]
+Description=Ingest AI Hub 71348 images and original annotations into SeaweedFS and DB3
+Requires=energy-seaweedfs.service energy-images.socket
+After=energy-seaweedfs.service energy-images.socket
+StartLimitIntervalSec=900
+StartLimitBurst=3
+
+[Service]
+Type=exec
+WorkingDirectory=/mnt/nvme/Energy-Data-pipeline
+UMask=0077
+ExecStart=/usr/bin/flock -n %t/aihub-71348-ingest.lock %h/.local/bin/uv run --offline --script ops/sql/next/load_aihub_71348.py --workers 12 --batch-size 128
+Restart=on-failure
+RestartSec=45
+RestartPreventExitStatus=2

@@ -1,0 +1,29 @@
+[Unit]
+Description=SeaweedFS for PV images on iSCSI
+
+[Service]
+WorkingDirectory=/mnt/iscsi/pv-images/.seaweedfs
+RuntimeDirectory=energy-seaweedfs
+RuntimeDirectoryMode=0700
+Environment=TMPDIR=/mnt/iscsi/pv-images/.seaweedfs/tmp
+ExecStart=/bin/sh -ec '\
+    test "$$(lsblk -ndro TRAN "$$(findmnt --nofsroot -nrt ext4 -T . -o SOURCE)")" = iscsi; \
+    test -s %h/.config/energy-seaweedfs/s3.json && test "$$(grep -c : /proc/net/dev)" = 1 || exit 1; \
+    exec %h/.local/bin/weed-4.58 mini -dir=. -ip=127.0.0.1 -ip.bind=127.0.0.1 \
+    -admin.ui=false -webdav=false -mq.broker=false -vector=false -master.telemetry=false \
+    -s3.iam=false -s3.port.iceberg=0 -s3.port.lance=0 -s3.autoCreateBucket=false \
+    -filer.localSocket=%t/energy-seaweedfs/filer.sock -s3.config=%h/.config/energy-seaweedfs/s3.json \
+    -s3.localSocket=%t/energy-seaweedfs/s3.sock -grpc.localSocketDir=%t/energy-seaweedfs'
+Restart=on-failure
+RestartSec=30
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateUsers=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/mnt/iscsi/pv-images/.seaweedfs %t/energy-seaweedfs
+
+[Install]
+WantedBy=default.target

@@ -4,6 +4,8 @@ from datetime import date, datetime, timedelta
 
 from sqlalchemy import bindparam, text
 
+from pipeline.fetch_data.common.generation_core import use_db1
+
 
 _TARGETS = text(
     """
@@ -35,6 +37,38 @@ _HOURS_BY_DAY = text(
     """
 ).bindparams(bindparam("plant_ids", expanding=True))
 
+# API 호기(hogi)는 DB1 의 unit_no(예: '소내')가 아니라 원천 표기 source_unit_no 다.
+_TARGETS_DB1 = text(
+    """
+    SELECT
+      u.unit_id AS plant_id,
+      u.official_code AS gencd,
+      k.source_unit_no AS hogi,
+      k.collector_key AS plant_name,
+      MAX(g.ts) AS last_dt
+    FROM catalog.unit_collector_key k
+    JOIN catalog.unit u ON u.unit_id = k.unit_id
+    JOIN catalog.site s ON s.site_id = u.site_id
+    LEFT JOIN timeseries.generation_1h g ON g.unit_id = u.unit_id
+    WHERE k.operator = 'nambu'
+      AND s.fuel_type = 'solar'
+      AND u.official_code IS NOT NULL
+    GROUP BY u.unit_id, u.official_code, k.source_unit_no, k.collector_key
+    ORDER BY u.official_code, k.source_unit_no
+    """
+)
+
+_HOURS_BY_DAY_DB1 = text(
+    """
+    SELECT unit_id AS plant_id, DATE(ts) AS day, COUNT(*) AS hours
+    FROM timeseries.generation_1h
+    WHERE unit_id IN :plant_ids
+      AND ts >= :start_dt
+      AND ts < :end_dt
+    GROUP BY unit_id, DATE(ts)
+    """
+).bindparams(bindparam("plant_ids", expanding=True))
+
 
 def collection_start(
     last_dt: datetime | None, hours: int, today: date
@@ -59,7 +93,7 @@ def earliest_start(start_dt: datetime, incomplete: list[date]) -> datetime:
 
 def get_nambu_targets(engine, gencd: str | None = None, hogi: int | None = None) -> list[dict]:
     with engine.connect() as conn:
-        rows = conn.execute(_TARGETS).mappings().all()
+        rows = conn.execute(_TARGETS_DB1 if use_db1() else _TARGETS).mappings().all()
 
     targets = []
     for row in rows:
@@ -87,7 +121,7 @@ def get_hours_by_day(engine, plant_ids: list[int], start: date, end: date) -> di
         return {}
     with engine.connect() as conn:
         rows = conn.execute(
-            _HOURS_BY_DAY,
+            _HOURS_BY_DAY_DB1 if use_db1() else _HOURS_BY_DAY,
             {
                 "plant_ids": plant_ids,
                 "start_dt": datetime.combine(start, datetime.min.time()),

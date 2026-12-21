@@ -104,6 +104,8 @@ async def fetch_city(
                             logger.info(f"{city_id}: 데이터 없음 (날짜: {start}~{end})")
                             return pd.DataFrame()
 
+                    elif response.status in (401, 403):
+                        raise PermissionError(f"ASOS HTTP {response.status} — 공공데이터포털 활용기간과 SERVICE_KEY 확인")
                     elif response.status == 429:
                         is_rate_limited = True
                         logger.warning(
@@ -114,8 +116,11 @@ async def fetch_city(
                             f"{city_id}: 요청 실패 (시도 {attempt}/{max_retries}) "
                             f"상태코드={response.status}"
                         )
+            except PermissionError:
+                raise
             except Exception as e:
-                logger.error(f"{city_id}: 예외 발생 (시도 {attempt}/{max_retries}) -> {e}")
+                # aiohttp 예외 메시지에 serviceKey가 포함된 URL이 들어갈 수 있다.
+                logger.error(f"{city_id}: 예외 발생 (시도 {attempt}/{max_retries}) -> {type(e).__name__}")
 
         # 재시도 전 대기 (429는 지수 백오프, 그 외 5초)
         if attempt < max_retries:
@@ -134,8 +139,14 @@ async def select_data_async(city_list, start: str, end: str) -> pd.DataFrame:
 
     semaphore = asyncio.Semaphore(MAX_CONCURRENT)
     async with aiohttp.ClientSession() as session:
-        tasks = [fetch_city(session, city, start, end, semaphore, service_key) for city in city_list]
-        results = await asyncio.gather(*tasks)
+        cities = iter(city_list)
+        first = next(cities, None)
+        if first is None:
+            return pd.DataFrame()
+        # 첫 지점에서 권한 만료를 확인하면 나머지 94개 요청을 보내지 않는다.
+        sample = await fetch_city(session, first, start, end, semaphore, service_key)
+        tasks = [fetch_city(session, city, start, end, semaphore, service_key) for city in cities]
+        results = [sample, *await asyncio.gather(*tasks)]
 
     # 비어있는 DF가 섞여 있어도 concat 가능하게 필터링
     results = [r for r in results if not r.empty]

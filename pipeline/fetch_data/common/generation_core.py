@@ -11,15 +11,20 @@ dual-write 트리거(scripts/migrations/p4_dual_write_triggers.sql)가 구테이
 
 입력 df 필수 컬럼: timestamp, plant_name, generation
 선택 컬럼: unit_no(기본 '1')
+
+ENERGY_DB1=1 이면 DB1(energy_timeseries)의 catalog.unit_collector_key 로 호기를 찾아
+timeseries.generation_1h 에 쓴다. DB_URL 이 DB1 을 가리켜야 한다. 그 밖에는 기존 pv DB 다.
 """
 
 from __future__ import annotations
 
+import os
+import re
 from datetime import date
-from typing import Optional
+from typing import Optional, Sequence
 
 import pandas as pd
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 from pipeline.fetch_data.common.db_base import get_engine
 from pipeline.fetch_data.common.logger import get_logger
@@ -41,6 +46,70 @@ _LATEST_TS = text("""
     WHERE p.operator = :op AND p.fuel_type = :fuel
 """)
 
+_LATEST_TS_DB1 = text("""
+    SELECT max(g.ts)
+    FROM timeseries.generation_1h g
+    JOIN catalog.unit u ON u.unit_id = g.unit_id
+    JOIN catalog.site s ON s.site_id = u.site_id
+    WHERE s.operator = :op AND s.fuel_type = :fuel
+""")
+
+_UNITS_DB1 = text("""
+    SELECT k.collector_key, k.source_unit_no, k.unit_id
+    FROM catalog.unit_collector_key k
+    JOIN catalog.unit u ON u.unit_id = k.unit_id
+    JOIN catalog.site s ON s.site_id = u.site_id
+    WHERE k.operator = :op AND s.fuel_type IN :fuels
+""").bindparams(bindparam("fuels", expanding=True))
+
+
+def use_db1() -> bool:
+    return os.getenv("ENERGY_DB1") == "1"
+
+
+def upsert_db1(
+    conn,
+    df: pd.DataFrame,
+    *,
+    operator: str,
+    fuels: Sequence[str],
+    source: str,
+    keep_source: bool = False,
+    batch: int = 5000,
+) -> int:
+    """df[timestamp(KST 구간 시작), plant_name, generation, 선택 unit_no] 를 DB1 에 UPSERT.
+
+    plant_name 은 원천 이름이나 collector_key 다. 옛 source_key 가 이름의 공백을 '-' 로 바꾼
+    값이라(p9_source_key_values.sql) 같은 규칙으로 맞춘다. 하나라도 매핑이 없으면 쓰기 전에 멈춘다.
+    keep_source: 이미 있는 행의 source(예: backfill 이력)를 바꾸지 않는다.
+    """
+    rows = conn.execute(_UNITS_DB1, {"op": operator, "fuels": list(fuels)}).fetchall()
+    id_map = {(key, unit_no): unit_id for key, unit_no, unit_id in rows}
+    names = [re.sub(r"\s+", "-", str(n).strip()) for n in df["plant_name"]]
+    unit_nos = df["unit_no"] if "unit_no" in df.columns else ["1"] * len(df)
+    keys = list(zip(names, unit_nos))
+    unknown = sorted(set(keys) - id_map.keys())
+    if unknown:
+        raise RuntimeError(
+            f"[DB1] {operator}/{'/'.join(fuels)}: catalog.unit_collector_key 에 없는 설비 "
+            f"{len(unknown)}종 — 자동 생성하지 않는다. 확인 후 등록하고 다시 돌려라: {unknown[:10]}"
+        )
+
+    upsert = text(
+        "INSERT INTO timeseries.generation_1h (unit_id, ts, gen_kwh, source) "
+        "VALUES (:uid, :ts, :kwh, :src) "
+        "ON CONFLICT (unit_id, ts) DO UPDATE SET gen_kwh = EXCLUDED.gen_kwh"
+        + ("" if keep_source else ", source = EXCLUDED.source")
+    )
+    records = [
+        {"uid": id_map[k], "ts": t, "kwh": (None if pd.isna(g) else float(g)), "src": source}
+        for k, t, g in zip(keys, df["timestamp"], df["generation"])
+    ]
+    for i in range(0, len(records), batch):
+        conn.execute(upsert, records[i:i + batch])
+    logger.info(f"[DB1] {operator}/{'/'.join(fuels)} generation_1h UPSERT {len(records):,}행")
+    return len(records)
+
 
 def latest_generation_date(
     *,
@@ -56,7 +125,7 @@ def latest_generation_date(
     """
     eng = engine if engine is not None else get_engine(db_url)
     with eng.connect() as conn:
-        ts = conn.execute(_LATEST_TS, {"op": operator, "fuel": fuel_type}).scalar()
+        ts = conn.execute(_LATEST_TS_DB1 if use_db1() else _LATEST_TS, {"op": operator, "fuel": fuel_type}).scalar()
     if ts is None:
         return None
     return ts.date() if hasattr(ts, "date") else date.fromisoformat(str(ts)[:10])
@@ -91,6 +160,10 @@ def upsert_generation(
         return 0
 
     eng = engine if engine is not None else get_engine(db_url)
+
+    if use_db1():
+        with eng.begin() as conn:
+            return upsert_db1(conn, df, operator=operator, fuels=(fuel_type,), source="api", batch=batch)
 
     with eng.begin() as conn:
         # 1) (plant_name, unit_no) -> plant_id. 없으면 만들지 않고 멈춘다.

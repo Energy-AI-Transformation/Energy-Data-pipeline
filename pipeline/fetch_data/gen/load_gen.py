@@ -32,6 +32,7 @@ import pandas as pd
 from sqlalchemy import create_engine, text
 
 from pipeline.fetch_data.common.db_utils import resolve_db_url
+from pipeline.fetch_data.common.generation_core import upsert_db1, use_db1
 from pipeline.fetch_data.common.logger import get_logger
 from pipeline.fetch_data.gen.transform_gen import DEFAULT_OUT_DIR
 
@@ -88,6 +89,13 @@ def load_category(engine, category: str, out_dir: Path) -> int:
     df["generation"] = pd.to_numeric(df["generation"], errors="coerce")
     df["plant_name"] = df["plant_name"].astype(str).str.strip()
     df = df.dropna(subset=["timestamp"])
+
+    if use_db1():
+        # transform_gen 은 구간 끝(1시 -> 01:00)으로 저장한다. DB1 은 구간 시작이다.
+        # 풍력도 같다(DB-PRD/02 5-4). parquet 은 그대로 두므로 다시 적재해도 한 번만 당겨진다.
+        df["timestamp"] -= pd.Timedelta(hours=1)
+        with engine.begin() as conn:
+            return upsert_db1(conn, df, operator=OPERATOR, fuels=fuels, source=SOURCE, keep_source=True)
 
     with engine.begin() as conn:
         id_map = _plant_ids(conn, fuels, df["plant_name"].unique())

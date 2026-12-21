@@ -3,7 +3,9 @@
 import os
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Float, Index, Integer, String, func, select
+from sqlalchemy import (
+    Boolean, Column, DateTime, Float, Index, Integer, MetaData, String, Table, func, select,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import declarative_base
@@ -81,6 +83,31 @@ class DemandWeather1H(Base):
     )
 
 
+def _db1_table(name: str, model) -> Table:
+    """DB1 의 timeseries 테이블. 값 컬럼은 옛 모델과 같고 시각만 ts 로 바뀐다."""
+    return Table(
+        name,
+        MetaData(schema="timeseries"),
+        Column("ts", DateTime, key="timestamp", primary_key=True),
+        *(
+            Column(column.name, column.type)
+            for column in model.__table__.columns
+            if column.name not in ("id", "timestamp", "created_at")
+        ),
+    )
+
+
+_DB1_TABLES = {
+    Demand5Min: _db1_table("demand_5min", Demand5Min),
+    GenMix5Min: _db1_table("generation_mix_5min", GenMix5Min),
+}
+
+
+def _target(model) -> Table:
+    """ENERGY_DB1=1 이면 DB1(energy_timeseries) 테이블, 아니면 기존 테이블."""
+    return _DB1_TABLES[model] if os.getenv("ENERGY_DB1") == "1" else model.__table__
+
+
 def get_demand_engine(db_url: str | None = None) -> Engine:
     """Create a synchronous engine for the dedicated demand database."""
     from sqlalchemy import create_engine
@@ -91,7 +118,7 @@ def get_demand_engine(db_url: str | None = None) -> Engine:
 def get_last_5min_timestamp(engine: Engine) -> datetime | None:
     """Return the newest nationwide five-minute demand timestamp."""
     with engine.connect() as connection:
-        return connection.execute(select(func.max(Demand5Min.timestamp))).scalar_one()
+        return connection.execute(select(func.max(_target(Demand5Min).c.timestamp))).scalar_one()
 
 
 def get_last_demand_weather_timestamp(engine: Engine) -> datetime | None:
@@ -112,13 +139,17 @@ def get_first_unknown_timestamp(engine: Engine) -> datetime | None:
 
 def upsert_demand_5min(engine: Engine, records: list[dict]) -> int:
     """Insert or update KPX demand records by timestamp in bounded batches."""
+    table = _target(Demand5Min)
+    if table is not Demand5Min.__table__:
+        # prepare_records 가 결측을 NaN 으로 남긴다. 그대로 쓰면 COALESCE 가 기존 값을 NaN 으로 덮는다.
+        records = [{k: None if v != v else v for k, v in row.items()} for row in records]
     for offset in range(0, len(records), BATCH_SIZE):
-        statement = insert(Demand5Min).values(records[offset:offset + BATCH_SIZE])
+        statement = insert(table).values(records[offset:offset + BATCH_SIZE])
         statement = statement.on_conflict_do_update(
-            index_elements=["timestamp"],
+            index_elements=[table.c.timestamp],
             set_={
                 column: func.coalesce(
-                    getattr(statement.excluded, column), getattr(Demand5Min, column)
+                    statement.excluded[column], table.c[column]
                 )
                 for column in (
                     "current_demand",
@@ -168,13 +199,14 @@ GEN_MIX_COLUMNS = (
 
 def upsert_gen_mix_5min(engine: Engine, records: list[dict]) -> int:
     """발전원별 5분 레코드를 timestamp 기준으로 UPSERT."""
+    table = _target(GenMix5Min)
     for offset in range(0, len(records), BATCH_SIZE):
-        statement = insert(GenMix5Min).values(records[offset:offset + BATCH_SIZE])
+        statement = insert(table).values(records[offset:offset + BATCH_SIZE])
         statement = statement.on_conflict_do_update(
-            index_elements=["timestamp"],
+            index_elements=[table.c.timestamp],
             set_={
                 column: func.coalesce(
-                    getattr(statement.excluded, column), getattr(GenMix5Min, column)
+                    statement.excluded[column], table.c[column]
                 )
                 for column in GEN_MIX_COLUMNS
             },

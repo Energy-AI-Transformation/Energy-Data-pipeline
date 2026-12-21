@@ -1,17 +1,17 @@
-"""발전소 지도 webframe 페이지 생성 — research.plants 를 읽어 단일 HTML 로 굽는다.
+"""발전소 지도 webframe 페이지 생성 — 호기 목록을 읽어 단일 HTML 로 굽는다.
 
-    uv run python scripts/build_plant_map.py [출력경로]
+    uv run python ops/scripts/build_plant_map.py [출력경로]
     (기본 출력: docs/gitbook/assets/plant-map.html)
 
 왜 정적 HTML 인가
-    발전소 마스터는 91행이다. 이 정도를 위해 API 를 세우고 CORS·인증을 관리하는
+    호기 목록은 작다. 이 정도를 위해 API 를 세우고 CORS·인증을 관리하는
     것은 낭비다. 데이터를 페이지에 통째로 굽으면 백엔드가 없어지고, GitBook
     webframe 이 어디에 호스팅되든 그대로 뜬다. 발전소가 추가되면 이 스크립트를
     다시 돌리면 된다.
 
 왜 해안선이 아니라 격자인가
-    research.plants.lat/lon 은 태양광 44기만 검증됐고 그마저 부지 POI·행정구역
-    중심 근사(±2km)다. 정밀한 해안선 위에 찍으면 없는 정밀도를 주장하게 된다.
+    발전소 위경도에는 부지 POI와 행정구역
+    중심 근사값이 섞여 있다. 정밀한 해안선 위에 찍으면 없는 정밀도를 주장하게 된다.
     위경도 격자를 바탕으로 쓰고 해안선은 개략 윤곽으로만 깐다.
 """
 
@@ -33,7 +33,7 @@ QUERY = """
 SELECT plant_id, plant_name, unit_no, operator, fuel_type, region,
        capacity_mw, lat, lon, data_quality, is_aggregate,
        hourly_valid_from::text AS hourly_valid_from
-FROM research.plants
+FROM {source}
 ORDER BY plant_id
 """
 
@@ -75,7 +75,8 @@ FUEL_LABEL = {
 def fetch_plants() -> list[dict]:
     engine = create_engine(resolve_db_url(None))
     with engine.connect() as conn:
-        rows = conn.execute(text(QUERY)).mappings().all()
+        source = "mcp.plants" if conn.scalar(text("SELECT to_regclass('mcp.plants')")) else "research.plants"
+        rows = conn.execute(text(QUERY.format(source=source))).mappings().all()
     out = []
     for r in rows:
         d = dict(r)
@@ -256,7 +257,7 @@ footer{
 </head>
 <body>
 <header>
-  <h1><small>research.plants</small>발전소 지도</h1>
+  <h1><small>호기별 좌표</small>발전소 지도</h1>
   <div class="search">
     <label class="visually-hidden" for="q" style="position:absolute;left:-9999px">발전소 이름 검색</label>
     <input id="q" type="search" placeholder="발전소 이름으로 찾기 — 예: 영흥, 삼천포" autocomplete="off">

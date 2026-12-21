@@ -13,7 +13,7 @@ from energy_mcp import server
 
 @pytest.fixture(autouse=True)
 def dsn_env(monkeypatch):
-    monkeypatch.setenv(server.DSN_ENV, "postgresql://researcher:x@example.invalid:5432/pv")
+    monkeypatch.setenv(server.DSN_ENV, "postgresql://researcher:x@example.invalid:5432/energy_timeseries")
     monkeypatch.delenv(server.ROW_LIMIT_ENV, raising=False)
     monkeypatch.delenv(server.TIMEOUT_ENV, raising=False)
 
@@ -87,7 +87,7 @@ def test_write_query_is_rejected_by_read_only_session(monkeypatch):
     _patch_connect(monkeypatch, conn)
 
     with pytest.raises(RuntimeError) as exc_info:
-        server._execute("INSERT INTO research.plants (plant_id) VALUES (1)")
+        server._execute("INSERT INTO mcp.plants (plant_id) VALUES (1)")
 
     assert "read-only" in str(exc_info.value)
     # 애플리케이션 층에서 read-only 세션을 실제로 요청했는지 검증한다.
@@ -108,7 +108,7 @@ def test_various_write_verbs_are_rejected(monkeypatch, verb):
     _patch_connect(monkeypatch, conn)
 
     with pytest.raises(RuntimeError):
-        server._execute(f"{verb} research.plants SET x = 1")
+        server._execute(f"{verb} mcp.plants SET x = 1")
 
 
 def test_multi_statement_is_rejected_before_touching_db(monkeypatch):
@@ -118,7 +118,7 @@ def test_multi_statement_is_rejected_before_touching_db(monkeypatch):
     monkeypatch.setattr(server, "_connect", lambda dsn: connect_calls.append(dsn))
 
     with pytest.raises(ValueError, match="하나의 SQL 문장"):
-        server._execute("SELECT 1; DROP TABLE research.plants")
+        server._execute("SELECT 1; DROP TABLE mcp.plants")
 
     assert connect_calls == []
 
@@ -140,7 +140,7 @@ def test_row_limit_truncates_and_flags_response(monkeypatch):
     conn = FakeConnection(cursor)
     _patch_connect(monkeypatch, conn)
 
-    result = server._execute("SELECT plant_id, gen_kwh FROM research.generation")
+    result = server._execute("SELECT plant_id, gen_kwh FROM mcp.generation")
 
     assert result["truncated"] is True
     assert result["row_count"] == 3
@@ -159,7 +159,7 @@ def test_under_limit_is_not_truncated(monkeypatch):
     conn = FakeConnection(cursor)
     _patch_connect(monkeypatch, conn)
 
-    result = server._execute("SELECT plant_id FROM research.plants")
+    result = server._execute("SELECT plant_id FROM mcp.plants")
 
     assert result["truncated"] is False
     assert result["row_count"] == 2
@@ -184,7 +184,7 @@ def test_decimal_and_date_values_are_jsonable(monkeypatch):
     conn = FakeConnection(cursor)
     _patch_connect(monkeypatch, conn)
 
-    result = server._execute("SELECT gen_kwh, timestamp FROM research.generation")
+    result = server._execute("SELECT gen_kwh, timestamp FROM mcp.generation")
 
     row = result["rows"][0]
     assert row["gen_kwh"] == "123.456"  # 문자열로 보존 (float 반올림 방지)
@@ -230,7 +230,7 @@ def test_schema_markdown_includes_known_pitfalls_without_db():
         ]
     )
 
-    assert "research.plants" in md
+    assert "mcp.plants" in md
     assert "data_quality" in md
     # 정적 함정 요약은 DB COMMENT 유무와 무관하게 항상 포함돼야 한다.
     assert "미검증" in md

@@ -38,8 +38,10 @@ from yarl import URL
 
 from pipeline.fetch_data.common import config  # noqa: F401  (.env 로딩)
 from pipeline.fetch_data.common.db_base import get_engine
+from pipeline.fetch_data.common.generation_core import use_db1
 from pipeline.fetch_data.common.paths import DATA_DIR
 from pipeline.fetch_data.common.logger import get_logger
+from pipeline.fetch_data.komipo.load import OPERATOR, UNITS
 
 logger = get_logger(__name__)
 
@@ -96,6 +98,21 @@ def _parquet_path(out_dir: Path, station: str, year: int) -> Path:
     return out_dir / f"{station}_{year}.parquet"
 
 
+# DB1 에는 관리 본부(옛 plants.site_name) 컬럼이 없어 수집기 키로 본부를 되찾는다.
+_SITE_OF_KEY = {key: site for (site, _), (key, _) in UNITS.items()}
+_DATES_DB1 = text("""
+    SELECT DISTINCT k.collector_key, g.ts::date
+      FROM timeseries.generation_1h g JOIN catalog.unit_collector_key k USING (unit_id)
+     WHERE k.operator = :op AND g.ts >= :start AND g.ts < :stop
+""")
+_LATEST_DB1 = text("""
+    SELECT k.collector_key, MAX(g.ts)::date
+      FROM timeseries.generation_1h g JOIN catalog.unit_collector_key k USING (unit_id)
+     WHERE k.operator = :op
+     GROUP BY k.collector_key
+""")
+
+
 def db_dates(start: date, end: date) -> Dict[str, Set[date]]:
     """요청 구간의 DB 날짜 집합을 모든 본부에 대해 한 번에 읽는다.
 
@@ -107,12 +124,17 @@ def db_dates(start: date, end: date) -> Dict[str, Set[date]]:
     have = {station: set() for station in STATIONS}
     try:
         with get_engine().connect() as conn:
-            rows = conn.execute(text("""
+            span = {"start": start, "stop": end + timedelta(days=1)}
+            if use_db1():
+                rows = [(_SITE_OF_KEY.get(key), day) for key, day in
+                        conn.execute(_DATES_DB1, {"op": OPERATOR, **span}).fetchall()]
+            else:
+                rows = conn.execute(text("""
                 SELECT DISTINCT p.site_name, g.timestamp::date
                   FROM generation g JOIN plants p USING (plant_id)
                  WHERE p.operator = 'jungbu'
                    AND g.timestamp >= :start AND g.timestamp < :stop
-            """), {"start": start, "stop": end + timedelta(days=1)}).fetchall()
+            """), span).fetchall()
         for site, day in rows:
             if site in by_site:
                 have[by_site[site]].add(day)
@@ -124,6 +146,12 @@ def db_dates(start: date, end: date) -> Dict[str, Set[date]]:
 def db_latest_dates() -> Dict[str, Optional[date]]:
     """신선도 확인은 날짜 전체 대신 본부별 최신일만 조회한다."""
     with get_engine().connect() as conn:
+        if use_db1():
+            by_site: Dict[str, date] = {}
+            for key, day in conn.execute(_LATEST_DB1, {"op": OPERATOR}).fetchall():
+                site = _SITE_OF_KEY.get(key)
+                by_site[site] = max(by_site.get(site, day), day)
+            return {name: by_site.get(f"{name}발전본부") for name in STATIONS.values()}
         latest = dict(conn.execute(text("""
             SELECT p.site_name, MAX(g.timestamp)::date
               FROM generation g JOIN plants p USING (plant_id)

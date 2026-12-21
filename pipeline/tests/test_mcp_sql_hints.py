@@ -16,9 +16,9 @@ def test_round_cast_hint():
 
 
 def test_unknown_relation_lists_all_views():
-    msg = 'SQL 오류: relation "research.power_plants" does not exist'
+    msg = 'SQL 오류: relation "mcp.power_plants" does not exist'
     hint = hints.hint_for(msg)
-    assert "research.plants" in hint and "research.demand_5min" in hint
+    assert "mcp.plants" in hint and "mcp.demand_5min" in hint
 
 
 def test_unknown_column_suggests_probe():

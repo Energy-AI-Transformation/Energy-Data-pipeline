@@ -90,12 +90,12 @@ COMMENT ON FOREIGN TABLE research.heat_demand_location IS
     '열수요 지사 위치 19곳. name 이 research.heat_demand.branch 와 대응한다.';
 
 COMMENT ON FOREIGN TABLE research.gen_mix_5min IS
-    'KPX 실시간 발전원별 발전량 5분(계통기준 전국, MW). demand_5min 이 수요·예비력만 담아 발전원 구분이 없던 자리를 채운다. **태양광이 세 갈래다** — solar_market(전력시장 계량), solar_ppa·solar_btm(KPX 추정치). 원천이 당일치만 제공해 5분마다 수집하므로 수집 시작(2026-08-23) 이전 구간은 없다.';
+    'KPX 전국 5분 발전원별 발전량(MW). 2022년부터 공개 과거 조회와 실시간 수집분을 제공한다. solar_market은 시장태양광, solar_ppa·solar_btm은 KPX 추정치이다. 미공개·미분리 항목은 NULL이다.';
 COMMENT ON COLUMN research.gen_mix_5min."timestamp" IS 'KST naive. KPX 페이지의 5분 라벨 그대로다(demand_5min 과 동일 규약).';
 COMMENT ON COLUMN research.gen_mix_5min.solar_market IS '전력시장 참여 태양광(MW). 계량 기반이라 셋 중 가장 신뢰도가 높다.';
 COMMENT ON COLUMN research.gen_mix_5min.solar_ppa IS '기업PPA 태양광(MW). **KPX 추정치**다.';
 COMMENT ON COLUMN research.gen_mix_5min.solar_btm IS '자가소비(Behind-The-Meter) 태양광(MW). **KPX 추정치**다. 계통에 안 잡히는 자가발전을 추정한 값이라 태양광 전체 규모를 볼 때만 쓰고 정산·검증에는 쓰지 마라.';
 COMMENT ON COLUMN research.gen_mix_5min.coal_total IS '석탄 합계(MW) = 유연탄 + coal_domestic(국내탄).';
-COMMENT ON COLUMN research.gen_mix_5min.pumped IS '양수(MW). 양수 발전 출력이며 펌핑(충전)은 여기 안 잡힌다.';
+COMMENT ON COLUMN research.gen_mix_5min.pumped IS '양수 순출력(MW). 양수 발전은 양수, 펌핑 소비는 음수로 관측된다.';
 COMMENT ON COLUMN research.gen_mix_5min.ess IS 'ESS(MW). **충전 중이면 음수**다.';
-COMMENT ON COLUMN research.gen_mix_5min.renewable_total IS '신재생 합계(MW) = renewable_new(신에너지) + renewable_renew(재생에너지). 태양광·풍력이 여기 포함되므로 발전원 합계를 낼 때 이중 계산에 주의하라.';
+COMMENT ON COLUMN research.gen_mix_5min.renewable_total IS 'KPX newRenewable 원본 집계(MW). 2024-11-23 풍력 분리, 2026-07-01 기타 재생·신에너지·ESS 분류 개편에 따라 기간별 집계 범위를 확인한다.';

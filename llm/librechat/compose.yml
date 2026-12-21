@@ -11,7 +11,7 @@
 #   브라우저: http://<tailnet-IP>:8099  (Tailscale 연결 후 직접 가입)
 #
 # 외부 입구는 nginx 하나다: 8099(UI) / 8098(CSV). 내부 서비스는 포트 미공개.
-# DB 접속은 PgBouncer(session 풀링)를 거친다 — 동시 접속자가 늘어도 pv-db
+# DB 접속은 PgBouncer(session 풀링)를 거친다 — 동시 접속자가 늘어도 timeseries-db
 # 커넥션은 DEFAULT_POOL_SIZE 로 캡핑된다.
 #
 # OPENAI_API_KEY 는 같은 디렉토리의 librechat.env 에 넣는다(git 미추적).
@@ -45,33 +45,34 @@ services:
     image: edoburu/pgbouncer
     container_name: llm-demo-pgbouncer
     environment:
-      DB_HOST: pv-db
+      DB_HOST: timeseries-db
       DB_PORT: "5432"
-      # 슈퍼유저 pv 대신 research 스키마만 읽는 demo_ro 로 붙는다.
+      # mcp 뷰와 예보 함수만 허용한 DB1 demo_ro 로 붙는다.
       # PgBouncer 는 평문 목록에 있는 계정만 통과시키므로 여기와 DSN 이 같아야 한다.
       DB_USER: demo_ro
       DB_PASSWORD: ${DEMO_RO_PW:?compose.yml 옆 .env 에 DEMO_RO_PW 를 넣어라}
-      DB_NAME: pv
+      DB_NAME: energy_timeseries
       # energy-mcp 가 세션 설정(read-only, statement_timeout)을 쓰므로
       # transaction 풀링은 불가 — session 모드로 커넥션 재사용·캡핑만 얻는다.
       POOL_MODE: session
       DEFAULT_POOL_SIZE: "20"
       MAX_CLIENT_CONN: "200"
-      # 내부 도커망 전용이라 평문 인증 (pv-db 의 scram 과의 불일치 회피)
+      # 내부 도커망 전용이라 평문 인증 (timeseries-db 의 scram 과의 불일치 회피)
       AUTH_TYPE: plain
     networks:
       - pvnet
+      - dbnext
     restart: unless-stopped
 
   energy-mcp:
     # 로컬 시험 빌드: docker build -f llm/librechat/mcp.Dockerfile -t <이 이름> .  (저장소 루트에서)
-    image: ghcr.io/energy-ai-transformation/energy-mcp:latest
+    image: ghcr.io/energy-ai-transformation/energy-mcp:${ENERGY_MCP_TAG:-latest}
     container_name: energy-mcp
     # weather.env 의 Mongo 계정은 NAS 기상 수집 작업 상태용(비밀값, git 미추적).
     # mcp.env 는 삭제된 workflow 계획기의 OPENAI_API_KEY 자리였다 — 지금 서버는 그 키를 쓰지 않는다.
     env_file: [mcp.env, weather.env]
     environment:
-      ENERGY_MCP_DSN: postgresql://demo_ro:${DEMO_RO_PW:?compose.yml 옆 .env 에 DEMO_RO_PW 를 넣어라}@pgbouncer:5432/pv
+      ENERGY_MCP_DSN: postgresql://demo_ro:${DEMO_RO_PW:?compose.yml 옆 .env 에 DEMO_RO_PW 를 넣어라}@pgbouncer:5432/energy_timeseries
       ENERGY_MCP_TRANSPORT: streamable-http
       ENERGY_MCP_HOST: 0.0.0.0
       # 채팅 미리보기 행 수 — 컨텍스트 절약. 초과분은 CSV 다운로드로 제공된다.
@@ -105,7 +106,7 @@ services:
     restart: unless-stopped
 
   librechat:
-    image: ghcr.io/energy-ai-transformation/energy-librechat:latest   # 공식 v0.8.7 + librechat.yaml·skills 내장
+    image: ghcr.io/energy-ai-transformation/energy-librechat:${ENERGY_LIBRECHAT_TAG:-latest}   # 공식 v0.8.7 + librechat.yaml·skills 내장
     container_name: librechat
     depends_on:
       - mongodb
@@ -142,3 +143,6 @@ networks:
   pvnet:
     external: true
     name: pv-pipeline-network
+  dbnext:
+    external: true
+    name: energy-db-next_default

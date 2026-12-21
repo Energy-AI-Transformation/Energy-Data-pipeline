@@ -1,0 +1,226 @@
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -11,17 +11,20 @@
+       TZ: Asia/Seoul
+       DATA_DIR: /data/oil_weather
+       EV_DATA_DIR: /data/ev
+-      EV_DB_HOST: energy-hub-db
++      EV_DB_HOST: gis-db
++      RESUME_SCHEDULE: "1"
+       EV_DB_PORT: "5432"
+     volumes:
++      - ./src/ev:/app/src/ev:ro
++      - ./main.py:/app/main.py:ro
+       - /home/dlwhdtmd/seri-data/Oil+weather/Oil+weather:/data/oil_weather
+       - /home/dlwhdtmd/seri-data/Oil+weather/ev:/data/ev
+       - /home/dlwhdtmd/seri-data/Oil+weather:/data/nas
+     networks:
+-      - energy-hub-net
++      - db-next
+     command: ["uv", "run", "python", "main.py"]
+ 
+ networks:
+-  energy-hub-net:
++  db-next:
+     external: true
+-    name: src_energy-hub-net
++    name: energy-db-next_default
+--- a/main.py
++++ b/main.py
+@@ -17,6 +17,7 @@
+ import atexit
+ import fcntl
+ import logging
++import os
+ import sys
+ from datetime import datetime, timedelta, timezone
+ from pathlib import Path
+@@ -95,7 +96,10 @@
+ 
+ async def daily_loop() -> None:
+     """시작 시 1회 일일 수집 후, 매일 09:00 KST에 반복 실행합니다."""
+-    await run_collectors_once()
++    if os.getenv("RESUME_SCHEDULE") == "1":
++        _ev_master_ready.set()
++    else:
++        await run_collectors_once()
+ 
+     while True:
+         now = datetime.now(tz=KST)
+@@ -136,7 +140,8 @@
+ async def oil_hourly_loop() -> None:
+     """시간별 유가 OHLCV 수집 (시작 시 1회 → 매시 정각 반복)."""
+     try:
+-        await oil_hourly_flow()
++        if os.getenv("RESUME_SCHEDULE") != "1":
++            await oil_hourly_flow()
+     except Exception as exc:  # noqa: BLE001
+         logger.error("시간별 유가 초기 수집 실패: %s", exc)
+ 
+--- a/src/ev/db.py
++++ b/src/ev/db.py
+@@ -43,9 +43,9 @@
+     )
+ 
+ 
+-def _df_to_csv_buffer(df: pl.DataFrame) -> io.StringIO:
+-    now_kst = datetime.now(tz=KST).strftime("%Y-%m-%d %H:%M:%S%z")
+-    insert_df = df.select([c for c in _DF_COLS if c in df.columns])
++def _df_to_csv_buffer(df: pl.DataFrame, collected_at: datetime | None = None) -> io.StringIO:
++    now_kst = (collected_at or datetime.now(tz=KST)).strftime("%Y-%m-%d %H:%M:%S%z")
++    insert_df = df.select(_DF_COLS)
+     insert_df = insert_df.with_columns(pl.lit(now_kst).alias("collected_at"))
+ 
+     buf = io.StringIO()
+@@ -54,40 +54,35 @@
+     return buf
+ 
+ 
+-def insert_to_db(df: pl.DataFrame) -> int:
+-    """ev_charger 테이블에 일일 스냅샷을 삽입한다.
+-
+-    같은 날 재실행 시 중복을 방지하기 위해, 먼저 오늘자 기존 데이터를
+-    삭제한 뒤 새로 삽입한다 (DELETE + COPY, 단일 트랜잭션).
+-    """
++def insert_to_db(df: pl.DataFrame, collected_at: datetime | None = None) -> int:
++    """Upsert the latest snapshot atomically. Never drop stations on an incomplete fetch."""
+     if df.is_empty():
+-        logger.warning("DB insert skipped: DataFrame is empty")
+         return 0
+-
+-    buf = _df_to_csv_buffer(df)
+-    col_list = ", ".join(_DB_COLS)
+-
++    buf = _df_to_csv_buffer(df, collected_at)
+     conn = _get_connection()
+     try:
+-        with conn.cursor() as cur:
+-            # 같은 날 중복 스냅샷 방지: 오늘자 데이터 삭제
+-            cur.execute(
+-                "DELETE FROM ev_charger WHERE collected_at::date = CURRENT_DATE"
+-            )
+-            deleted = cur.rowcount
+-            if deleted:
+-                logger.info("ev_charger: 오늘자 기존 %d행 삭제 (재실행 중복 방지)", deleted)
+-
+-            cur.copy_expert(
+-                f"COPY ev_charger ({col_list}) FROM STDIN WITH (FORMAT csv, NULL '')",
+-                buf,
+-            )
+-        conn.commit()
+-        row_count = len(df)
+-        logger.info("DB insert 완료: %d rows into ev_charger", row_count)
+-        return row_count
+-    except Exception:
+-        conn.rollback()
+-        raise
++        with conn, conn.cursor() as cur:
++            cur.execute("CREATE TEMP TABLE ev_stage (" +
++                        ", ".join(col + " text" for col in _DB_COLS) + ") ON COMMIT DROP")
++            cur.copy_expert("COPY ev_stage FROM STDIN WITH (FORMAT csv)", buf)
++            cur.execute("""
++                INSERT INTO facility.ev_charger_location AS old
++                  (station_id,charger_id,station_name,address,location,charger_type,operator,geom,
++                   collected_at,details)
++                SELECT statid,chgerid,statnm,addr,NULLIF(location,'null'),chgertype,businm,
++                       CASE WHEN lng::float8 BETWEEN 124 AND 132 AND lat::float8 BETWEEN 33 AND 39
++                                      AND (lng::float8,lat::float8) <> (125,33)
++                            THEN ST_SetSRID(ST_MakePoint(lng::float8,lat::float8),4326) END,
++                       collected_at::timestamptz,
++                       to_jsonb(e) - ARRAY['statid','chgerid','statnm','addr','location','chgertype',
++                                           'businm','lat','lng','collected_at']
++                FROM ev_stage e
++                ON CONFLICT (station_id,charger_id) DO UPDATE SET
++                    station_name=excluded.station_name,address=excluded.address,location=excluded.location,
++                    charger_type=excluded.charger_type,operator=excluded.operator,geom=excluded.geom,
++                    collected_at=excluded.collected_at,details=excluded.details
++                WHERE old.collected_at IS NULL OR old.collected_at < excluded.collected_at
++            """)
++            return cur.rowcount
+     finally:
+         conn.close()
+--- a/src/ev/status.py
++++ b/src/ev/status.py
+@@ -14,13 +14,11 @@
+ from typing import Any
+ 
+ import aiohttp
++import os
+ import psycopg2
+ 
+ from ev.config import (
+     DATA_DIR,
+-    DB_HOST,
+-    DB_NAME,
+-    DB_PASSWORD,
+     DB_PORT,
+     DB_USER,
+     MAX_RETRIES,
+@@ -196,8 +194,8 @@
+ 
+ def _get_connection():
+     return psycopg2.connect(
+-        host=DB_HOST, port=DB_PORT,
+-        user=DB_USER, password=DB_PASSWORD, dbname=DB_NAME,
++        host=os.getenv("EV_STATUS_HOST", "timeseries-db"), port=DB_PORT,
++        user=DB_USER, password=os.environ["EV_STATUS_PASSWORD"], dbname="energy_timeseries",
+     )
+ 
+ 
+@@ -227,7 +225,7 @@
+         with conn.cursor() as cur:
+             # 1. temp table 생성
+             cur.execute(
+-                "CREATE TEMP TABLE _tmp_status (LIKE ev_charger_status INCLUDING DEFAULTS) "
++                "CREATE TEMP TABLE _tmp_status (LIKE timeseries.ev_charger_status INCLUDING DEFAULTS) "
+                 "ON COMMIT DROP"
+             )
+ 
+@@ -239,11 +237,25 @@
+ 
+             # 3. INSERT ... ON CONFLICT DO NOTHING
+             cur.execute(
+-                f"INSERT INTO ev_charger_status ({col_list}) "
++                f"INSERT INTO timeseries.ev_charger_status ({col_list}) "
+                 f"SELECT {col_list} FROM _tmp_status "
+                 f"ON CONFLICT (statid, chgerid, statupddt) DO NOTHING"
+             )
+             inserted = cur.rowcount
++            # All source rows have already been appended to NAS. Limit API history by charger.
++            cur.execute("""
++                DELETE FROM timeseries.ev_charger_status old USING (
++                    SELECT t.statid,t.chgerid,d.statupddt
++                    FROM (SELECT DISTINCT statid,chgerid FROM _tmp_status) t
++                    CROSS JOIN LATERAL (
++                        SELECT statupddt FROM timeseries.ev_charger_status s
++                        WHERE s.statid=t.statid AND s.chgerid=t.chgerid
++                        ORDER BY collected_at DESC,statupddt DESC OFFSET 20
++                    ) d
++                ) stale
++                WHERE (old.statid,old.chgerid,old.statupddt) =
++                      (stale.statid,stale.chgerid,stale.statupddt)
++            """)
+ 
+         conn.commit()
+         logger.info("ev_charger_status: %d/%d행 삽입 (중복 제외)", inserted, len(rows))
+--- a/src/ev/config.py
++++ b/src/ev/config.py
+@@ -60,13 +60,13 @@
+ 
+ 
+ # ---------------------------------------------------------------------------
+-# PostgreSQL (energy_hub)
++# PostgreSQL (DB2)
+ # ---------------------------------------------------------------------------
+-DB_HOST: str = os.getenv("EV_DB_HOST", "localhost")
+-DB_PORT: int = int(os.getenv("EV_DB_PORT", "5437"))
+-DB_USER: str = os.getenv("EV_DB_USER", "energy_user")
++DB_HOST: str = os.getenv("EV_DB_HOST", "gis-db")
++DB_PORT: int = int(os.getenv("EV_DB_PORT", "5432"))
++DB_USER: str = os.getenv("EV_DB_USER", "ev_writer")
+ DB_PASSWORD: str = os.getenv("EV_DB_PASSWORD", "")
+-DB_NAME: str = os.getenv("EV_DB_NAME", "energy_hub")
++DB_NAME: str = os.getenv("EV_DB_NAME", "energy_gis")
+ 
+ 
+ # ---------------------------------------------------------------------------

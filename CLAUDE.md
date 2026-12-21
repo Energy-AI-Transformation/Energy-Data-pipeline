@@ -48,10 +48,10 @@ Three independent data pipelines, each on its own schedule:
 
 ### Orchestration (Prefect 2)
 
-- **Deployment registration**: `pv-deployer` container runs `pipeline/prefect_flows/deploy.py` once at startup to register all flows/schedules with the Prefect server
-- **Execution**: `pv-worker` subscribes to `pv-pool` work pool and executes scheduled flow runs
+- **Deployment registration**: `energy-deployer` container runs `pipeline/prefect_flows/deploy.py` once at startup to register all flows/schedules with the Prefect server
+- **Execution**: `pv-worker` subscribes to `energy-pool` work pool and executes scheduled flow runs
 - **Flows defined in**: `pipeline/prefect_flows/*_flow.py` 및 `pipeline/prefect_flows/prefect_pipeline.py` — 등록 목록은 `deploy.py`의 `DEPLOYMENTS`가 정본
-- **Deploy config**: `pipeline/prefect_flows/deploy.py` creates a Docker-type work pool (`pv-pool`) and registers all deployments
+- **Deploy config**: `pipeline/prefect_flows/deploy.py` creates a Docker-type work pool (`energy-pool`) and registers all deployments
 
 ### Network Topology
 
@@ -66,9 +66,9 @@ docker-compose.yml 은 외부 Prefect 네트워크를 쓰는 구 스택이었고
 |---------|-----------|------|---------|
 | pv-db | pv-data-postgres | 5436 | PV data storage (iSCSI) |
 | demand-db | demand-postgres | 5433 | 수요·발전원 구성·제주 수급 (iSCSI) |
-| pv-prefect-server | pv-prefect-server | 4400 | Prefect API/UI |
-| pv-worker | pv-pipeline-worker | - | Prefect docker worker |
-| pv-deployer | pv-deployer | - | One-shot deployment registrar |
+| pv-prefect-server | energy-prefect-server | 4400 | Prefect API/UI |
+| pv-worker | energy-pipeline-worker | - | Prefect docker worker |
+| pv-deployer | energy-deployer | - | One-shot deployment registrar |
 
 ### Database Access
 
