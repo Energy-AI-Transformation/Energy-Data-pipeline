@@ -85,6 +85,7 @@ prefect.db
 ############################
 .ipynb_checkpoints/
 *.ipynb
+!DB-PRD/notebooks/01_db_query_examples.ipynb
 
 ############################
 # 🐳 Docker (local volumes)

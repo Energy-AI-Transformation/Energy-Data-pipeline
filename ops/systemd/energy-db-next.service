@@ -1,5 +1,5 @@
 [Unit]
-Description=Start existing Energy DB1, DB2 and Prefect containers after NAS mounts
+Description=Start existing Energy DB1, DB2, DB3 and Prefect containers after NAS mounts
 StartLimitIntervalSec=0
 
 [Service]
@@ -10,10 +10,11 @@ ExecStartPre=/usr/bin/findmnt -n -M /mnt/iscsi -t ext4 -O rw
 ExecStartPre=/usr/bin/findmnt -n -M /mnt/iscsi-renewable -t ext4 -O rw
 ExecStartPre=/usr/bin/findmnt -n -M /mnt/nvme/weather-data/nas-weather -t cifs -o FSTYPE
 ExecStartPre=/usr/bin/test -s %h/energy-pipeline/db-next/writer.pgpass
-ExecStartPre=/usr/bin/docker run --rm --network none --mount type=bind,src=/mnt/iscsi/postgres,dst=/pg,readonly --entrypoint sh postgres:16 -ec 'test -s /pg/timeseries-db/PG_VERSION && test -s /pg/gis-db/PG_VERSION'
-ExecStart=/usr/bin/docker start timeseries-db gis-db energy-prefect-postgres
+ExecStartPre=/usr/bin/docker run --rm --network none --mount type=bind,src=/mnt/iscsi/postgres,dst=/pg,readonly --entrypoint sh postgres:16 -ec 'test -s /pg/timeseries-db/PG_VERSION && test -s /pg/gis-db/PG_VERSION && test -s /pg/document-db/PG_VERSION'
+ExecStart=/usr/bin/docker start timeseries-db gis-db document-db energy-prefect-postgres
 ExecStart=/usr/bin/docker exec timeseries-db pg_isready -h 127.0.0.1 -U postgres -d energy_timeseries
 ExecStart=/usr/bin/docker exec gis-db pg_isready -h 127.0.0.1 -U postgres -d energy_gis
+ExecStart=/usr/bin/docker exec document-db pg_isready -h 127.0.0.1 -U postgres -d energy_document
 ExecStart=/usr/bin/docker exec energy-prefect-postgres pg_isready -h 127.0.0.1 -U prefect -d prefect
 ExecStart=/usr/bin/docker start energy-prefect-server
 ExecStart=/usr/bin/curl -fsS --max-time 10 http://127.0.0.1:4400/api/health
