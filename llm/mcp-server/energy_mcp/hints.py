@@ -8,13 +8,13 @@ from __future__ import annotations
 
 # 존재하는 뷰 전체 — relation 오류 시 통째로 알려준다 (환각 이름 재발 방지)
 KNOWN_VIEWS = (
-    "research.plants, research.generation, research.smp_hourly, "
-    "research.smp_realtime_jeju, research.smp_weighted_avg, research.weather_asos, "
-    "research.aws_obs_daily, research.demand_5min, research.gen_mix_5min, "
-    "research.jeju_supply_demand, research.jeju_demand_hourly, "
-    "research.jeju_generation_mix, research.heat_demand, "
-    "research.heat_demand_location, research.oil_hourly, research.oil_hourly_raw, "
-    "research.substations, research.power_lines, research.kepco_grid "
+    "mcp.plants, mcp.generation, mcp.smp_hourly, "
+    "mcp.smp_realtime_jeju, mcp.smp_weighted_avg, mcp.weather_asos, "
+    "mcp.aws_obs_daily, mcp.demand_5min, mcp.gen_mix_5min, "
+    "mcp.jeju_supply_demand, mcp.jeju_demand_hourly, "
+    "mcp.jeju_generation_mix, mcp.heat_demand, "
+    "mcp.heat_demand_location, mcp.oil_hourly, "
+    "mcp.substations, mcp.power_lines "
     "(함수: research.forecast, forecast_regions, forecast_months, forecast_elements)"
 )
 

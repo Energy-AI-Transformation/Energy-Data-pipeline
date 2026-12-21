@@ -1,7 +1,7 @@
 [project]
 name = "energy-mcp"
 version = "0.1.0"
-description = "연구원용 읽기전용 에너지 데이터 MCP 서버 (Postgres research 스키마 위에 얹는 stdio 서버)"
+description = "연구원용 읽기전용 에너지 데이터 MCP 서버 (Postgres mcp 스키마 위에 얹는 stdio 서버)"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

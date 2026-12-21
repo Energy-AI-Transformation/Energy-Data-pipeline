@@ -1,0 +1,6 @@
+ARG BASE=energy-data-pipeline:genmix-20261220
+FROM ${BASE}
+WORKDIR /app
+COPY pipeline/prefect_flows/db1_sync.py pipeline/prefect_flows/
+COPY ops/sql/next/migrate.py ops/sql/next/
+COPY pipeline/fetch_data/config/station_list.csv pipeline/fetch_data/config/

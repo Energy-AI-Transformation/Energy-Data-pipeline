@@ -27,10 +27,10 @@ def test_server_exposes_run_sql_weather_collection_and_schema_resource():
 def test_instructions_give_a_data_map_and_do_not_demand_approval():
     assert server.mcp.settings.stateless_http is True
     text = server.mcp.instructions
-    # 데이터 지도: 사용자가 보는 모든 research 뷰가 한 번은 나와야 "무슨 데이터가 있어?" 에 답한다.
-    for view in hints.KNOWN_VIEWS.split("(")[0].replace("research.", "").split(","):
+    # 데이터 지도: 사용자가 보는 모든 mcp 뷰가 한 번은 나와야 "무슨 데이터가 있어?" 에 답한다.
+    for view in hints.KNOWN_VIEWS.split("(")[0].replace("mcp.", "").split(","):
         view = view.strip()
-        if view and view != "oil_hourly_raw":
+        if view:
             assert view in text, view
     assert "되묻거나 허락받지 말고 바로" in text
     assert "승인" not in text
@@ -43,7 +43,9 @@ def test_run_sql_guide_matches_the_database():
     assert "demand_weather_1h" not in description  # 존재하지 않는 뷰
     assert "2021-01~2023-12" in description  # heat_demand 의 실제 범위
     assert "91기" not in server.KNOWN_PITFALLS_MD
-    assert "96기" in server.KNOWN_PITFALLS_MD
+    assert "96기" not in server.KNOWN_PITFALLS_MD
+    for private in ("kepco_grid", "oil_hourly_raw"):
+        assert private not in description + server.INSTRUCTIONS + hints.KNOWN_VIEWS
 
 
 def test_run_sql_explains_forecast_sigungu_discovery():
@@ -117,7 +119,7 @@ def test_describe_data_category_returns_intro_subtopics_and_all_their_ranges(mon
     assert result["topic"] == "기상"
     assert result["document"].startswith("# 2. 기상")
     # 분류만 물어도 목록이 아니라 내용이 있어야 한다: 뷰 이름·기간·핵심 주의점
-    assert "research.weather_asos" in result["document"] and "UTC" in result["document"]
+    assert "mcp.weather_asos" in result["document"] and "UTC" in result["document"]
     assert "2019-01-01" in result["document"]
     assert result["subtopics"] == ["weather", "forecast", "forecast-collect"]
     assert set(result["live_ranges"]) == {"weather_asos", "aws_obs_daily"}

@@ -1,10 +1,10 @@
-"""energy-mcp — research 스키마 읽기전용 조회와 제한된 NAS 기상 수집 서버.
+"""energy-mcp — mcp 스키마 읽기전용 조회와 제한된 NAS 기상 수집 서버.
 
 이 파일은 Energy-Data-pipeline 저장소의 다른 코드를 import하지 않는다(독립 패키지).
 호스팅 운영은 공용 demo_ro DSN으로 접속하며, 개인별 DSN을 쓰는 stdio 모드도 남아 있다.
 
 DB 읽기전용은 두 겹으로 강제한다. NAS 수집은 별도의 명시적 도구로만 실행한다.
-  1) DB 권한 — role 자체가 `research` 스키마 SELECT만 가짐 (여기서 설정하지 않음)
+  1) DB 권한 — role 자체가 `mcp` 뷰 SELECT와 research 예보 함수 실행 권한만 가짐 (여기서 설정하지 않음)
   2) 이 서버 — 커넥션마다 `set_session(readonly=True)`로 세션 전체를 읽기전용으로
      고정한다. 이는 PostgreSQL의 `SET SESSION CHARACTERISTICS AS TRANSACTION
      READ ONLY`를 실행하는 것과 같다 — 정규식으로 SQL 문자열에서 INSERT/UPDATE
@@ -19,6 +19,7 @@ import contextlib
 import csv
 import datetime
 import os
+import re
 import time
 import uuid
 from decimal import Decimal
@@ -47,7 +48,7 @@ DEFAULT_EXPORT_ROW_LIMIT = 100_000  # CSV 파일 상한 — 초대량 추출은 
 # 링크는 조회 직후에 쓰는 것이라 하루면 충분하다.
 EXPORT_TTL_HOURS = 24
 
-# 스키마 리소스에 항상 고정으로 박아 넣는 함정 요약. research 스키마의 COMMENT가
+# 스키마 리소스에 항상 고정으로 박아 넣는 함정 요약. mcp 스키마의 COMMENT가
 # 바뀌거나 누락되더라도 이 6개는 반드시 LLM에게 전달돼야 한다.
 KNOWN_PITFALLS_MD = """\
 ## 반드시 알아야 할 함정 6가지
@@ -56,29 +57,25 @@ KNOWN_PITFALLS_MD = """\
    (예: 09:00 값은 [09:00, 10:00) 구간). 원천 데이터의 hour-ending 표기는 뷰
    단계에서 이미 보정 완료됐으므로 추가로 시간을 옮기지 마라.
    예외: NAS 예보 함수의 base_at/target_at은 원천 UTC 라벨이다.
-2. **`research.generation`은 이미 걸러져 있다.** 시간별로 믿을 수 없는 구간
-   (`data_quality='전면무효'` 전체, `'시간별무효'`의 `hourly_valid_from` 이전)은
-   이 뷰에 아예 없다. 그러니 `data_quality`로 또 필터링하지 마라 — 이중으로
-   걸면 영흥태양광 #3의 2025-07-01 이후 정상 구간까지 날아간다.
-   `research.plants`에는 여전히 96기 전부가 있으므로, **발전소 개수를 세는
-   질문은 `plants`를, 발전량은 `generation`을** 봐야 한다.
-3. **`research.plants.data_quality`는 4단계다**: `정상`(38기) /
-   `시간별무효`(10기) / `전면무효`(2기) / `미검증`(비태양광 46기 — "깨졌다"가
-   아니라 "감사 대상이 아니었다"는 뜻. 정상이라 단정하지 마라).
-   제외된 구간의 **일별** 합계는 유효할 수 있다(`daily_valid_from`~`daily_valid_to`)
-   — 필요하면 관리자에게 요청하라고 안내하라.
-4. **`research.plants.is_aggregate`**: true인 행(plant_id 140, 영암태양광)은
+2. **`mcp.generation`은 이미 걸러져 있다.** DB1의 호기별 품질 판정에 따라
+   유효하지 않은 시간 구간을 제외한다. 발전량을 집계할 때 data_quality로 다시 거르지 마라.
+   예를 들어 영흥태양광 #3의 2025-07-01 이후 유효한 구간이 빠질 수 있다.
+   전체 호기 수는 `mcp.plants`를 조회하라.
+3. **`mcp.plants.data_quality`는 4단계다.** `정상`, `시간별무효`(일부 구간 포함),
+   `전면무효`, `미검증`이다. 품질 판정 구간은 여러 개일 수 있다.
+   hourly_valid_from만으로 유효한 구간을 추정하지 마라.
+4. **`mcp.plants.is_aggregate`**: true인 행(plant_id 140, 영암태양광)은
    개별 호기가 아니라 사업 전체 통합 계열이다. 다만 **지금은 빼면 안 된다** —
    140은 2019~2021, 141·142(영암1·2차)는 2022년부터라 기간이 겹치지 않아
    이중계상이 없고, 빼면 2019~2021 영암 발전량이 통째로 사라진다. 이 플래그는
    "지금 중복"이 아니라 "겹치면 중복될 계열"이라는 표시다.
-5. **일사량(`research.weather_asos.solar_radiation`)은 일부 지점만 관측한다.**
+5. **일사량(`mcp.weather_asos.solar_radiation`)은 일부 지점만 관측한다.**
    관측 여부는 `has_solar_sensor` 컬럼으로 판별하라 — `solar_radiation IS
    NOT NULL`로 세지 마라(미관측 지점에도 0값 이상치가 극소수 섞여 있다).
    미관측 지점의 `solar_radiation`은 사실상 전부 NULL이다. 이 컬럼의 시간
    라벨이 구간시작/구간종료 중 무엇인지는 아직 "추정" 단계라 보정되지 않았다.
-6. **풍력 발전량의 시간 규약은 미확정이다.** `research.plants.data_quality`가
-   `미검증`으로 뜨고, `research.generation.timestamp`는 풍력(`fuel_type='wind'`)에
+6. **풍력 발전량의 시간 규약은 미확정이다.** `mcp.plants.data_quality`가
+   `미검증`으로 뜨고, `mcp.generation.timestamp`는 풍력(`fuel_type='wind'`)에
    한해 보정을 적용하지 않았다 — 실제 값과 ±1시간 어긋날 수 있다.
 """
 
@@ -117,7 +114,7 @@ RESOURCE_URI = "energy://schema"
 # 대화마다 이 안내문을 받는다 — 무엇이 있는지 알고, 일반 질문은 스스로 답하고,
 # 목록·기간 같은 질문은 바로 조회하게 하는 것이 목적이다. 너무 빡빡하게 쓰지 말 것.
 INSTRUCTIONS = """\
-이 서버는 한국 에너지 연구 데이터(GIS·기상·전력데이터[발전량·SMP·수요]·열수요·기타[유가])를 `research` 스키마에서
+이 서버는 한국 에너지 연구 데이터(GIS·기상·전력데이터[발전량·SMP·수요]·열수요·기타[유가])를 `mcp` 스키마에서
 읽기 전용으로 조회한다.
 
 ## 이렇게 일해라
@@ -128,7 +125,7 @@ INSTRUCTIONS = """\
   데이터는 분류(GIS·기상·전력데이터·열수요·기타) 아래 세부 주제가 들어 있는 계층이다. 큰 질문은
   분류 이름으로 먼저 보고, 컬럼·단위가 필요하면 세부 주제로 내려간다.
 - 조회·집계·다운로드는 run_sql 로 SQL 을 직접 작성해 실행한다. 컬럼이 궁금하면
-  `SELECT * FROM research.<뷰> LIMIT 3` 로 확인한다. 결과는 표로 보여주고, 사용한 SQL 과
+  `SELECT * FROM mcp.<뷰> LIMIT 3` 로 확인한다. 결과는 표로 보여주고, 사용한 SQL 과
   download_url(CSV 링크)을 함께 안내한다.
 - 조건이 조금 모호해도 합리적으로 가정해서 먼저 조회하고, 가정한 내용을 답에 밝힌다.
   되묻는 것은 결과가 크게 달라질 때만 한다.
@@ -140,12 +137,12 @@ INSTRUCTIONS = """\
 ## 데이터 지도 (뷰 이름과 내용만 — 기간은 describe_data 가 DB 에서 실측해 준다)
 | 분야 | 뷰 | 내용 |
 | --- | --- | --- |
-| GIS | substations, power_lines, kepco_grid | 변전소·송전선(OSM), 한전 접속 여유용량 |
+| GIS | substations, power_lines | 변전소·송전선(OSM). 한전 접속 여유용량은 공개 제한 |
 | GIS | (뷰 없음) | 토지피복도·주소 좌표 변환·고도·행정경계는 조회할 수 없다. describe_data("gis") 로 소개만 한다 |
 | 기상 | weather_asos | ASOS 시간별 관측 |
 | 기상 | aws_obs_daily | AWS·ASOS 일자료 |
 | 기상 | forecast() 함수 | 기상청 동네예보 (NAS, 시각 UTC) |
-| 전력데이터 | plants | 발전소 마스터 142기. fuel_type=solar·coal·combined·wind·fuel_cell·hydro·biomass (thermal 은 2026-10 에 coal/combined/biomass 로 쪼개 없어졌다). operator=nambu·namdong·jungbu·dongseo·seobu·nongeochon |
+| 전력데이터 | plants | 발전소 호기 목록. fuel_type=solar·coal·combined·wind·fuel_cell·hydro·biomass (thermal 은 2026-10 에 coal/combined/biomass 로 쪼개 없어졌다). operator=nambu·namdong·jungbu·dongseo·seobu·nongeochon |
 | 전력데이터 | generation | 시간별 발전량(kWh), 발전소별. 품질 불량 구간은 이미 빠져 있다 |
 | 전력데이터 | smp_hourly | 하루전시장 시간별 SMP (region: land·jeju, 제주 분리 전은 unified) |
 | 전력데이터 | smp_realtime_jeju | 제주 실시간 15분 SMP |
@@ -384,12 +381,12 @@ def _execute(query: str) -> dict[str, Any]:
 
 @mcp.tool()
 async def run_sql(query: str) -> dict[str, Any]:
-    """읽기전용 SQL을 `research` 스키마에 대해 실행한다.
+    """읽기전용 SQL을 `mcp` 스키마에 대해 실행한다.
 
     ## 반드시 지킬 3가지 (틀리면 답 자체가 틀린다)
 
     1. **연료를 지정한 질문에는 반드시 `fuel_type` 을 WHERE 에 넣어라.**
-       `research.generation` 은 태양광 전용이 아니라 7개 연료가 전부 섞인
+       `mcp.generation` 은 태양광 전용이 아니라 7개 연료가 전부 섞인
        뷰다(태양광이 절반 가까이이고 나머지는 석탄·LNG복합·풍력·연료전지·
        해양소수력·바이오매스다). 필터를 빠뜨리면 "태양광 상위 5곳" 질문에
        석탄발전소가 나온다.
@@ -414,8 +411,8 @@ async def run_sql(query: str) -> dict[str, Any]:
 
     - **무슨 데이터가 있는지·기간·컬럼 뜻**을 묻는 질문은 SQL 보다 먼저
       `describe_data` 를 호출하라(되묻지 말고 바로). 특정 조건의 기간은
-      `SELECT min("timestamp"), max("timestamp") FROM research.<뷰> WHERE ...`,
-      컬럼은 `SELECT * FROM research.<뷰> LIMIT 3` 로 확인한다.
+      `SELECT min("timestamp"), max("timestamp") FROM mcp.<뷰> WHERE ...`,
+      컬럼은 `SELECT * FROM mcp.<뷰> LIMIT 3` 로 확인한다.
     - 요청한 기간에 0행이 나오면 거기서 멈추지 말고 min/max 로 실제 범위를
       확인해 알려주라(예: 열수요는 2021~2023 뿐이다).
     - **한 번에 한 문장만** 실행할 수 있다. 세미콜론으로 두 문장을 이어 보내면
@@ -436,72 +433,66 @@ async def run_sql(query: str) -> dict[str, Any]:
       `data_quality IN ('정상','시간별무효','전면무효','미검증')`,
       `fuel_type IN ('solar','coal','combined','wind','fuel_cell','hydro','biomass')` (이건 영어).
     - 존재하는 뷰는 아래가 전부다. 다른 테이블 이름을 지어내지 마라:
-      - `research.plants` — 발전소 마스터(plant_id, plant_name, unit_no,
+      - `mcp.plants` — 발전소 마스터(plant_id, plant_name, unit_no,
         operator, fuel_type, region, capacity_mw, lat, lon, sido, sigungu,
         data_quality, is_aggregate). **지역을 묻는 질문에는 `sido`·`sigungu` 를
         써라** — `region` 은 육지/제주 2값뿐이라 지역이 아니다. 좌표는 `lat`·`lon` — 다만 본부·부지 단위로
-        붙어 있어 같은 부지의 여러 호기가 같은 점을 공유하고(96기 → 29개
-        지점), 풍력 6기는 좌표가 없다.
+        붙어 있어 같은 부지의 여러 호기가 같은 점을 공유하며 좌표가 없는 호기도 있다.
         **`is_aggregate = false` 를 덧붙이지 마라.** 지금은 이중계상이 없고,
         걸면 2019~2021년 영암 발전량이 통째로 사라진다(함정 4번).
-      - `research.generation` — 시간별 발전량(timestamp, plant_id, plant_name,
-        fuel_type, gen_kwh). plants와 plant_id로 조인돼 있다. **5개 연료가 모두
+      - `mcp.generation` — 시간별 발전량(timestamp, plant_id, plant_name,
+        fuel_type, gen_kwh). plants와 plant_id로 조인돼 있다. **7개 연료가 모두
         섞여 있다 — 위 규칙 1 참조.** 시간별로 신뢰할 수 없는 구간은 이 뷰에서
         이미 제외돼 있으니 data_quality 로 또 거를 필요는 없다.
-      - `research.smp_hourly` — 하루전 시간별 SMP. 컬럼은 timestamp,
+      - `mcp.smp_hourly` — 하루전 시간별 SMP. 컬럼은 timestamp,
         **region('land'|'jeju'|'unified')**, price 세 개뿐이다. 육지는
         `region='land'`, 제주는 `'jeju'`(2010-01-01 이전은 단일시장이라
         `'unified'`). station_type 같은 컬럼은 없다.
-      - `research.smp_realtime_jeju` — 제주 실시간 15분 SMP(timestamp, region,
+      - `mcp.smp_realtime_jeju` — 제주 실시간 15분 SMP(timestamp, region,
         price, is_confirmed). 음수 가격이 정상적으로 나온다. 2026-06-01~08-18 은
         원천이 공표하지 않아 비어 있다.
-      - `research.smp_weighted_avg` — SMP 가중평균(period_type daily|monthly|yearly,
+      - `mcp.smp_weighted_avg` — SMP 가중평균(period_type daily|monthly|yearly,
         period, region land|jeju|unified, price_type smp|blmp, weighted_avg).
         blmp 는 2001~2006 육지 값만 있다. 육지·제주는 2010 년부터, 2009 년까지는
         region='unified' 다. 끝 날짜는 단위마다 달라 describe_data 의 live_ranges 로 확인한다.
-      - `research.weather_asos` — 시간별 기상(timestamp, station_name,
+      - `mcp.weather_asos` — 시간별 기상(timestamp, station_name,
         temperature, humidity, solar_radiation, has_solar_sensor).
-      - `research.jeju_supply_demand` — 제주 계통 수급 5분(실시간, timestamp,
+      - `mcp.jeju_supply_demand` — 제주 계통 수급 5분(실시간, timestamp,
         supply_mw, demand_mw, renewable_total_mw, solar_mw, wind_mw).
-      - `research.gen_mix_5min` — **전국 발전원별 5분 실시간**(timestamp,
+      - `mcp.gen_mix_5min` — **전국 발전원별 5분 실시간**(timestamp,
         solar_market, solar_ppa, solar_btm, wind, nuclear, gas, coal_total,
         coal_domestic, oil, hydro, pumped, renewable_total, renewable_new,
         renewable_renew, ess). 단위 MW. **태양광이 세 갈래다** — solar_market 만
         계량값이고 solar_ppa·solar_btm 은 KPX 추정치다. "지금 태양광 얼마나
         발전하나" 같은 실시간 질문은 이 뷰를 써라(generation 은 하루~수개월
         지연된다). 2026-08-23 수집 시작이라 그 이전 구간은 없다.
-      - `research.jeju_demand_hourly` — 제주 시간별 수요(timestamp, demand_mw,
+      - `mcp.jeju_demand_hourly` — 제주 시간별 수요(timestamp, demand_mw,
         source). 분기 파일이 원천이라 최신 분기는 비어 있을 수 있다.
-      - `research.jeju_generation_mix` — 제주 연료원별 시간별 거래량(timestamp,
+      - `mcp.jeju_generation_mix` — 제주 연료원별 시간별 거래량(timestamp,
         fuel_type, gen_mwh). **2024년 1년치가 전부다.** fuel_type 은
         lng/oil/solar/wind/renewable_other/other 로 plants 의 코드와 다르다.
-      - `research.aws_obs_daily` — 방재기상(AWS)·종관기상(ASOS) **일자료**
+      - `mcp.aws_obs_daily` — 방재기상(AWS)·종관기상(ASOS) **일자료**
         (date, station_id, station_name, station_type, ta, wd, ws, rn_day,
         rn_hr1, hm, pa, ps, imputed). 시간별이 아니다 — 시간별은
         weather_asos 를 써라. imputed 가 비지 않은 행은 결측 보정값이다.
-      - `research.demand_5min` — 전국 5분 전력수요. **컬럼 이름이 의미와
+      - `mcp.demand_5min` — 전국 5분 전력수요. **컬럼 이름이 의미와
         어긋난다**: 공급능력은 `current_supply`, 최대예측수요는
         `supply_capacity` 다(이름이 서로 바뀐 것처럼 보이지만 그게 맞다).
         그 외 timestamp, current_demand, supply_reserve, reserve_rate.
-      - `research.oil_hourly` — 시간별 국제유가 캔들(timestamp,
+      - `mcp.oil_hourly` — 시간별 국제유가 캔들(timestamp,
         **symbol('brent'|'wti')**, open, high, low, close, volume, trades). USD.
         Hyperliquid 거래소 체결 캔들이라 현물 고시가가 아니다. WTI 는
         2026-01-07, 브렌트는 2026-03-05 부터 있다. 24시간 거래된다.
-      - `research.heat_demand` / `research.heat_demand_location` — 지역난방
+      - `mcp.heat_demand` / `mcp.heat_demand_location` — 지역난방
         열수요(timestamp, branch, heat_demand …; 지사 19곳). 2021-01~2023-12 로
         끝난 정적 데이터셋이라 2024년 이후는 없다.
-      - `research.substations` — OSM 기반 변전소 위치(name, voltage, operator,
-        sido, lon, lat). 전국 1,185개 — 공식 전수 아님.
-      - `research.power_lines` — OSM 기반 송전선로(name, power_type, voltage,
-        sido, length_km). 전국 4,685개.
-      - `research.kepco_grid` — 한전 배전망 접속 여유용량(2026-03 스냅샷,
-        리·지번 주소 단위 361만 행). **반드시 addr_do 로 필터**하라. 시군구는
-        addr_si(시)·addr_gu(군·구) 로 나뉘고 빈 쪽은 '-기타지역' 채움값이며
-        지역별 누락이 있다 — 먼저 DISTINCT 로 존재를 확인하라. 설비 기준
-        집계는 DISTINCT subst_cd·dl_nm 으로(주소 수만큼 반복됨).
+      - `mcp.substations` — OSM 기반 변전소 위치(name, voltage, operator,
+        sido, lon, lat). 공식 전수 자료가 아니다.
+      - `mcp.power_lines` — OSM 기반 송전선로(name, power_type, voltage,
+        sido, length_km). 길이는 km 단위다.
     - **기상 질문의 90%는 예보가 아니라 관측이다.** "기온·습도·일사량이
       얼마였나", "발전량과 날씨를 같이 보자" 처럼 **실제로 어땠는지** 묻는
-      질문에는 반드시 `research.weather_asos` 를 써라. 아래 `research.forecast`
+      질문에는 반드시 `mcp.weather_asos` 를 써라. 아래 `research.forecast`
       는 **"기상청이 뭐라고 예보했나"** 를 물을 때만 쓴다 — 질문에 '예보'라는
       말이 없으면 쓰지 마라. 둘을 섞어 조인하지도 마라.
     - 기상청 동네예보 3종은 뷰가 아니라 **함수**로 제공된다(NAS 에서 직접 읽으며
@@ -587,11 +578,17 @@ def _view_range(view: str) -> Any:
     if hit and time.monotonic() - hit[0] < RANGE_TTL_S:
         return hit[1]
     column, groups = RANGE_SPECS[view]
-    select = ", ".join([*groups, f"min({column})::text AS first", f"max({column})::text AS last"])
-    group = f" GROUP BY {', '.join(groups)} ORDER BY {', '.join(groups)}" if groups else ""
+    if groups:
+        keys = ", ".join(groups)
+        sql = (f"SELECT {keys}, min({column})::text AS first, max({column})::text AS last "
+               f"FROM mcp.{view} GROUP BY {keys} ORDER BY {keys}")
+    else:
+        # JOIN 뷰의 min/max는 전체 이력을 훑을 수 있으므로 시간 인덱스 양 끝을 읽는다.
+        sql = (f"SELECT (SELECT {column} FROM mcp.{view} ORDER BY {column} LIMIT 1)::text AS first, "
+               f"(SELECT {column} FROM mcp.{view} ORDER BY {column} DESC LIMIT 1)::text AS last")
     try:  # 식별자는 위 상수표에서만 오므로 SQL 주입 경로가 없다
         with _readonly_cursor(_require_dsn(), _env_int(TIMEOUT_ENV, DEFAULT_TIMEOUT_S)) as cur:
-            cur.execute(f"SELECT {select} FROM research.{view}{group}")
+            cur.execute(sql)
             names = [d[0] for d in cur.description]
             value: Any = [dict(zip(names, row)) for row in cur.fetchall()]
     except (psycopg2.Error, RuntimeError) as exc:
@@ -607,7 +604,10 @@ def _read_doc(relative: str) -> str | None:
             text = fh.read()
     except OSError:
         return None
-    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("{%"))
+    # GitBook은 연구자용이므로 MCP 전용 뷰 이름과 공개 범위를 반영한다.
+    text = re.sub(r"research\.(?!forecast)", "mcp.", text)
+    return "\n".join(line for line in text.splitlines()
+                     if not line.lstrip().startswith("{%") and "oil_hourly_raw" not in line)
 
 
 @mcp.tool()
@@ -709,15 +709,15 @@ async def forecast_collection_status(job_id: str) -> dict[str, Any]:
 _SCHEMA_QUERY = """
 SELECT
     c.table_name,
-    obj_description(format('research.%I', c.table_name)::regclass, 'pg_class')
+    obj_description(format('mcp.%I', c.table_name)::regclass, 'pg_class')
         AS view_comment,
     c.column_name,
     c.data_type,
     col_description(
-        format('research.%I', c.table_name)::regclass, c.ordinal_position
+        format('mcp.%I', c.table_name)::regclass, c.ordinal_position
     ) AS column_comment
 FROM information_schema.columns c
-WHERE c.table_schema = 'research'
+WHERE c.table_schema = 'mcp'
 ORDER BY c.table_name, c.ordinal_position;
 """
 
@@ -742,12 +742,12 @@ def _render_schema_markdown(table_rows: list[tuple]) -> str:
         section["columns"].append((column_name, data_type, column_comment))
 
     lines = [
-        "# research 스키마 사전", "", KNOWN_PITFALLS_MD,
+        "# mcp 스키마 사전", "", KNOWN_PITFALLS_MD,
         FORECAST_FUNCTIONS_MD, "## 뷰 목록", "",
     ]
     for table_name in sorted(sections):
         section = sections[table_name]
-        lines.append(f"### research.{table_name}")
+        lines.append(f"### mcp.{table_name}")
         if section["comment"]:
             lines.append(f"{section['comment']}")
         lines.append("")
@@ -761,7 +761,7 @@ def _render_schema_markdown(table_rows: list[tuple]) -> str:
     if not sections:
         lines.append(
             "(뷰를 찾지 못했습니다 — ENERGY_MCP_DSN이 가리키는 DB에 "
-            "`research` 스키마가 없거나 접속 role에 권한이 없습니다.)"
+            "`mcp` 스키마가 없거나 접속 role에 권한이 없습니다.)"
         )
 
     return "\n".join(lines)
@@ -769,7 +769,7 @@ def _render_schema_markdown(table_rows: list[tuple]) -> str:
 
 @mcp.resource(RESOURCE_URI)
 def schema_dictionary() -> str:
-    """`research` 스키마의 뷰·컬럼·COMMENT를 DB에서 직접 읽어 마크다운으로 낸다.
+    """`mcp` 스키마의 뷰·컬럼·COMMENT를 DB에서 직접 읽어 마크다운으로 낸다.
 
     정적 문서를 따로 관리하지 않고 매번 실제 DB 상태를 읽으므로 뷰 정의가
     바뀌어도 어긋나지 않는다. 6대 함정은 DB COMMENT와 무관하게 항상 포함된다.

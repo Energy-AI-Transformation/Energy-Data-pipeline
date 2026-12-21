@@ -15,10 +15,10 @@
                                                    │ docker compose pull
                                                    ▼
  ┌──────────────── 운영 서버 (~/energy-pipeline, 코드 없음) ────────────────┐
- │  pv-prefect-server ◀── pv-pipeline-worker ──▶ flow 컨테이너 (GHCR 이미지)  │
+ │  energy-prefect-server ◀── energy-pipeline-worker ──▶ flow 컨테이너 (GHCR 이미지)  │
  │        │ (일정 관리)        (실행 요청)          │ 수집 → 적재            │
  │        ▼                                         ▼                        │
- │  pv-prefect-postgres                 pv-data-postgres   demand-postgres   │
+ │  energy-prefect-postgres                 pv-data-postgres   demand-postgres   │
  │  (Prefect 내부 기록)                 (발전·SMP·기상)    (수요·발전원 구성) │
  └──────────────────────────────────────────────┬─────────────┬─────────────┘
                                                 │ 데이터 파일  │
@@ -29,10 +29,10 @@
 |---|---|---|
 | `pv-data-postgres` | 메인 DB. 발전량·발전소·SMP·기상 | `localhost:5436` (db/user `pv`) |
 | `demand-postgres` | 수요 DB. 전국 수요 5분·발전원 구성 5분·제주 수급 | `localhost:5433` (db/user `demand`) |
-| `pv-prefect-server` | 수집 일정·실행 기록. 웹 UI | `http://localhost:4400` (서버 안에서만) |
-| `pv-prefect-postgres` | Prefect 내부 기록용 DB | 외부 노출 없음 |
-| `pv-pipeline-worker` | 일정이 되면 flow 컨테이너를 띄운다 | - |
-| `pv-deployer` | 기동할 때 한 번 실행돼 수집 일정 19개를 등록하고 끝난다 | - |
+| `energy-prefect-server` | 수집 일정·실행 기록. 웹 UI (내부 API DNS `energy-prefect-server`) | `http://localhost:4400` (서버 안에서만) |
+| `energy-prefect-postgres` | Prefect 내부 기록용 DB | 외부 노출 없음 |
+| `energy-pipeline-worker` | 일정이 되면 flow 컨테이너를 띄운다 | - |
+| `energy-deployer` | 기동할 때 한 번 실행돼 수집 일정 19개를 등록하고 끝난다 | - |
 
 **용어 세 개를 섞지 않는다.**
 - **iSCSI** 는 DB 파일이 실제로 놓인 NAS 디스크다. 서버에는 `/mnt/iscsi-renewable`(pv DB), `/mnt/iscsi`(demand DB) 폴더로 보인다.
@@ -55,7 +55,7 @@ git push origin main
 # 2) 서버
 cd ~/energy-pipeline
 docker compose pull
-docker compose up -d        # pv-deployer 가 다시 돌며 일정을 재등록한다
+docker compose up -d        # energy-deployer 가 다시 돌며 일정을 재등록한다
 ```
 
 - 다음 flow 실행부터 새 코드가 쓰인다. 이미 돌고 있는 실행은 옛 이미지로 끝난다.
@@ -116,7 +116,7 @@ compose 는 아래 호스트 경로를 직접 붙인다. 다른 서버로 옮길
 
 ```bash
 docker ps --format '{{.Names}}\t{{.Status}}' | grep -E 'pv-|demand'   # 컨테이너가 떠 있는지
-docker logs --tail 50 pv-pipeline-worker                               # 실행 요청이 나가는지
+docker logs --tail 50 energy-pipeline-worker                               # 실행 요청이 나가는지
 ```
 
 - **실행 결과**는 Prefect UI(`http://localhost:4400`) 의 Flow Runs 에서 본다. 실패하면 Slack 으로도 알림이 온다.

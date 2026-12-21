@@ -1,4 +1,4 @@
-"""research.plants 좌표 검증.
+"""발전소 좌표 검증.
 
 지도에 찍기 전에 좌표가 말이 되는지 기계로 거른다. 동서발전 원본처럼
 경위도가 뒤바뀐 채로 들어오는 소스가 실제로 있었다.
@@ -62,7 +62,7 @@ def test_오류와_확인용_지적을_구분한다() -> None:
 
 
 def _live_plant_rows():
-    """실제 research.plants 를 읽어 온다. DB 가 없으면 None (CI 에서는 건너뛴다)."""
+    """DB1은 발전소 단위, 기존 PV는 호기 단위로 읽는다. DB 가 없으면 None (CI 에서는 건너뛴다)."""
     import psycopg2
 
     from pipeline.fetch_data.common.db_utils import resolve_db_url
@@ -75,7 +75,11 @@ def _live_plant_rows():
     except psycopg2.OperationalError:
         return None  # DB 가 없을 때만 건너뛴다 — 그 외 오류는 그대로 터뜨린다
     with conn, conn.cursor() as cur:
-        cur.execute("SELECT plant_id, plant_name, lat, lon FROM research.plants")
+        cur.execute("SELECT to_regclass('research.site')")
+        if cur.fetchone()[0]:
+            cur.execute("SELECT site_id, site_name, lat, lon FROM research.site")
+        else:
+            cur.execute("SELECT plant_id, plant_name, lat, lon FROM research.plants")
         return [
             {"plant_id": pid, "plant_name": name, "lat": lat, "lon": lon}
             for pid, name, lat, lon in cur.fetchall()

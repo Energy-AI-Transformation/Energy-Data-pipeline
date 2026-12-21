@@ -57,19 +57,21 @@ COMMENT ON COLUMN research.power_lines.length_km IS
     '선로 길이(km). 좌표 기하에서 계산한 값이다.';
 
 COMMENT ON FOREIGN TABLE research.kepco_grid IS
-    '한전 배전망 접속 여유용량(분산전원 연계정보) 크롤링 스냅샷 — 2026-03-23~30 수집 정적 데이터셋, 최신 아님. 361만 행이 리·지번 주소 단위라 같은 변전소·배전선로 값이 주소 수만큼 반복된다: 설비 기준 집계는 반드시 DISTINCT subst_cd(변전소 681개)·dl_nm(배전선로 3,954개) 로 하라. 전체 스캔이 느리므로 addr_do/addr_si 로 필터해서 조회하라. energy-hub-db 를 FDW 로 프록시한다.';
+    '한전 배전망 접속 현황(분산전원 연계정보) 크롤링 스냅샷 — 2026-03-23~30 수집 정적 데이터셋. 주소별 수치가 반복되므로 변전소 subst_cd, 주변압기 (subst_cd,mtr_no), 배전선로 경로 (subst_cd,mtr_no,dl_nm)로 구분하고 값 충돌을 검사한다. 각각 681, 1885, 5499개 키. 전체 스캔이 느리므로 addr_do/addr_si 로 필터해서 조회하라. energy-hub-db 를 FDW 로 프록시한다.';
 COMMENT ON COLUMN research.kepco_grid.addr_do IS '시도(예: ''충청북도''). 조회 시 필수 필터.';
 COMMENT ON COLUMN research.kepco_grid.addr_si IS '시(市) 이름. 시가 아닌 행은 ''-기타지역'' 채움값이 들어 있다(그 경우 실제 지역은 addr_gu). **커버리지가 고르지 않다** — 전라남도는 시 단위가 아예 없는 등 지역별 누락이 있으니, 필터 전에 DISTINCT addr_si, addr_gu 로 존재 여부를 먼저 확인하라.';
 COMMENT ON COLUMN research.kepco_grid.addr_gu IS '군(郡)·구(區) 이름(광역시의 구 포함). 해당 없으면 ''-기타지역''. 시군구 필터는 addr_si 와 addr_gu 를 OR 로 함께 걸어라.';
 COMMENT ON COLUMN research.kepco_grid.subst_nm IS '변전소명.';
-COMMENT ON COLUMN research.kepco_grid.subst_pwr IS '변전소 접속(이용 중) 용량 추정 — 원천 정의 미확인. 단위도 미확인(kW 추정).';
-COMMENT ON COLUMN research.kepco_grid.subst_capa IS '변전소 설비용량 추정 — 원천 정의·단위(kW 추정) 미확인.';
-COMMENT ON COLUMN research.kepco_grid.g_subst_capa IS '변전소 접속 여유용량 추정(g_ = 여유) — 원천 정의·단위(kW 추정) 미확인.';
+COMMENT ON COLUMN research.kepco_grid.subst_pwr IS '변전소 접수기준 접속용량(kW). 한전 접속가능 용량조회 화면의 필드 정의(2026-12-19 확인). 3월 수집본에 적용한 해석.';
+COMMENT ON COLUMN research.kepco_grid.subst_capa IS '변전소 접속기준용량(kW). 실제 송전·변압기 열정격과 구분.';
+COMMENT ON COLUMN research.kepco_grid.g_subst_capa IS '변전소 접속계획 반영 접속용량(kW). 잔여용량은 max(0, subst_capa - g_subst_capa)로 별도 계산.';
 COMMENT ON COLUMN research.kepco_grid.mtr_no IS '주변압기 번호. pwr/capa/g_capa 컬럼 의미는 변전소와 같은 패턴(주변압기 기준).';
 COMMENT ON COLUMN research.kepco_grid.dl_nm IS '배전선로(DL)명. 선로 식별은 dl_cd 가 아니라 이 컬럼으로 하라.';
 COMMENT ON COLUMN research.kepco_grid.dl_cd IS '배전선로 코드 — 전체에 39종뿐이라 식별자로 쓸 수 없다. dl_nm 을 써라.';
-COMMENT ON COLUMN research.kepco_grid.vol_1 IS '의미 미확인 (vol_2, vol_3 동일).';
-COMMENT ON COLUMN research.kepco_grid.crawled_at IS '크롤링 시각. 데이터 기준 시점으로 간주하라.';
+COMMENT ON COLUMN research.kepco_grid.vol_1 IS '변전소 접수기준 여유용량(kW). max(0, subst_capa - subst_pwr)와 전 수집 행 일치.';
+COMMENT ON COLUMN research.kepco_grid.vol_2 IS '주변압기 접수기준 여유용량(kW). max(0, mtr_capa - mtr_pwr)와 전 수집 행 일치.';
+COMMENT ON COLUMN research.kepco_grid.vol_3 IS '배전선로 접수기준 여유용량(kW). max(0, dl_capa - dl_pwr)와 전 수집 행 일치.';
+COMMENT ON COLUMN research.kepco_grid.crawled_at IS '크롤링 수집 시각. 한전의 실제 데이터 기준일 및 갱신 시각은 별도 확인 필요.';
 
 
 -- ── 제주 · 기상 자료 설명 ───────────────────────────────────────────────────

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 from datetime import datetime
 from typing import List, Optional
 
@@ -15,6 +16,16 @@ from pipeline.fetch_data.common.logger import get_logger
 logger = get_logger(__name__)
 
 BATCH_SIZE = 5000
+
+
+def use_db1() -> bool:
+    """ENERGY_DB1=1 이면 DB1(energy_timeseries) 의 timeseries 스키마를 쓴다."""
+    return os.getenv("ENERGY_DB1") == "1"
+
+
+def _db1_region(df: pd.DataFrame) -> pd.DataFrame:
+    """DB1 지역 코드는 land 대신 mainland 다 (catalog.region)."""
+    return df.assign(region=df["region"].replace({"land": "mainland"}))
 
 
 def parse_price(raw: Optional[str]) -> Optional[float]:
@@ -55,8 +66,13 @@ def _upsert(engine, sql: str, records: List[dict], label: str) -> int:
     return total
 
 
-def upsert_hourly(df: pd.DataFrame, db_url: Optional[str] = None, engine=None) -> int:
-    """smp_hourly upsert. df 컬럼: timestamp, region, price."""
+def upsert_hourly(
+    df: pd.DataFrame, db_url: Optional[str] = None, engine=None, db1: Optional[bool] = None
+) -> int:
+    """smp_hourly upsert. df 컬럼: timestamp, region, price.
+
+    db1: 대상이 DB1 인지. 생략하면 ENERGY_DB1 을 따른다(아래 두 upsert 도 같다).
+    """
     if df.empty:
         return 0
     engine = engine or get_engine_for(db_url)
@@ -66,11 +82,21 @@ def upsert_hourly(df: pd.DataFrame, db_url: Optional[str] = None, engine=None) -
         ON CONFLICT (timestamp, region)
         DO UPDATE SET price = EXCLUDED.price
     """
+    if use_db1() if db1 is None else db1:
+        df = _db1_region(df)
+        sql = """
+            INSERT INTO timeseries.smp_1h (ts, region, price)
+            VALUES (:timestamp, :region, :price)
+            ON CONFLICT (region, ts)
+            DO UPDATE SET price = EXCLUDED.price
+        """
     records = df[["timestamp", "region", "price"]].to_dict("records")
     return _upsert(engine, sql, records, "smp_hourly")
 
 
-def upsert_weighted_avg(df: pd.DataFrame, db_url: Optional[str] = None, engine=None) -> int:
+def upsert_weighted_avg(
+    df: pd.DataFrame, db_url: Optional[str] = None, engine=None, db1: Optional[bool] = None
+) -> int:
     """smp_weighted_avg upsert. df 컬럼: period_type, period, region, price_type, weighted_avg.
 
     price_type 미지정 시 'smp'로 채운다(하위호환).
@@ -88,13 +114,18 @@ def upsert_weighted_avg(df: pd.DataFrame, db_url: Optional[str] = None, engine=N
         ON CONFLICT (period_type, period, region, price_type)
         DO UPDATE SET weighted_avg = EXCLUDED.weighted_avg
     """
+    if use_db1() if db1 is None else db1:
+        df = _db1_region(df)
+        sql = sql.replace("INTO smp_weighted_avg", "INTO timeseries.smp_weighted_avg")
     records = df[
         ["period_type", "period", "region", "price_type", "weighted_avg"]
     ].to_dict("records")
     return _upsert(engine, sql, records, "smp_weighted_avg")
 
 
-def upsert_realtime_jeju(df: pd.DataFrame, db_url: Optional[str] = None, engine=None) -> int:
+def upsert_realtime_jeju(
+    df: pd.DataFrame, db_url: Optional[str] = None, engine=None, db1: Optional[bool] = None
+) -> int:
     """smp_realtime_jeju upsert. df 컬럼: timestamp, region, price, is_confirmed."""
     if df.empty:
         return 0
@@ -107,6 +138,15 @@ def upsert_realtime_jeju(df: pd.DataFrame, db_url: Optional[str] = None, engine=
             price = EXCLUDED.price,
             is_confirmed = EXCLUDED.is_confirmed
     """
+    if use_db1() if db1 is None else db1:
+        sql = """
+            INSERT INTO timeseries.smp_jeju_realtime_15min (ts, price, is_confirmed)
+            VALUES (:timestamp, :price, :is_confirmed)
+            ON CONFLICT (ts)
+            DO UPDATE SET
+                price = EXCLUDED.price,
+                is_confirmed = EXCLUDED.is_confirmed
+        """
     records = df[["timestamp", "region", "price", "is_confirmed"]].to_dict("records")
     return _upsert(engine, sql, records, "smp_realtime_jeju")
 

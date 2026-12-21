@@ -3,6 +3,7 @@ ASOS 기상 데이터 전용 Database 모듈
 
 Tables:
 1. weather_asos: ASOS 시간자료(기온/습도/일사량) — data/asos_all_merged.csv의 DB 반영본
+   ENERGY_DB1=1 이면 DB1 의 timeseries.weather_asos_1h (키는 지점명 대신 station_id)
 
 시간 규약(중요):
 - timestamp는 ASOS API의 tm 필드(KST) 값을 그대로 저장한다. tm은 KPX SMP처럼
@@ -19,6 +20,7 @@ Tables:
   차이를 보정하지는 않는다(원본 그대로 보존) — research 뷰(Task 3)에서 조인 시 참고할 것.
 """
 
+import os
 from typing import Optional
 
 import pandas as pd
@@ -29,7 +31,10 @@ from sqlalchemy import (
     String,
     DateTime,
     Index,
+    MetaData,
+    Table,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
@@ -76,6 +81,17 @@ class WeatherASOS(Base):
         )
 
 
+_ASOS_1H_DB1 = Table(
+    "weather_asos_1h",
+    MetaData(schema="timeseries"),
+    Column("station_id", Integer, primary_key=True),
+    Column("ts", DateTime, key="timestamp", primary_key=True),
+    Column("temperature", Float),
+    Column("humidity", Float),
+    Column("solar_radiation", Float),
+)
+
+
 # ========================================
 # Engine & Session
 # ========================================
@@ -86,6 +102,8 @@ class WeatherASOS(Base):
 
 def init_db():
     """Initialize weather database tables."""
+    if os.getenv("ENERGY_DB1") == "1":
+        raise RuntimeError("DB1 테이블은 ops/sql/next/timeseries.sql 로만 만듭니다.")
     engine = get_engine()
     Base.metadata.create_all(engine)
     logger.info("기상(ASOS) 테이블 생성 완료")
@@ -96,6 +114,20 @@ def init_db():
 # ========================================
 
 _VALUE_COLUMNS = ("temperature", "humidity", "solar_radiation")
+
+
+def _with_station_id(frame: pd.DataFrame, engine: Engine) -> pd.DataFrame:
+    """지점명을 catalog.station 의 station_id 로 바꾼다. 목록에 없는 지점이 있으면 적재 전에 멈춘다."""
+    with engine.connect() as connection:
+        ids = dict(
+            connection.execute(
+                text("SELECT station_name, station_id FROM catalog.station WHERE network = 'asos'")
+            ).all()
+        )
+    unknown = sorted(set(frame["station_name"]) - ids.keys())
+    if unknown:
+        raise ValueError(f"catalog.station 에 없는 ASOS 지점: {unknown}")
+    return frame.assign(station_id=frame["station_name"].map(ids)).drop(columns="station_name")
 
 
 def load_asos_df(df: pd.DataFrame, engine: Optional[Engine] = None) -> int:
@@ -147,29 +179,34 @@ def load_asos_df(df: pd.DataFrame, engine: Optional[Engine] = None) -> int:
     # CardinalityViolation으로 배치 전체를 롤백한다. UPSERT라 마지막 값이 이기는 게
     # 자연스러우니 keep="last"로 미리 정리한다.
     subset = subset.drop_duplicates(subset=["timestamp", "station_name"], keep="last")
+
+    engine = engine or get_engine()
+    table, station_key = WeatherASOS.__table__, "station_name"
+    if os.getenv("ENERGY_DB1") == "1":
+        table, station_key = _ASOS_1H_DB1, "station_id"
+        subset = _with_station_id(subset, engine)
     # NaN -> None 명시 변환. object로 먼저 캐스팅해야 float 컬럼에서 None이
     # 다시 NaN으로 되돌아가지 않는다(NaN을 그대로 보내면 DB에 SQL NULL이 아니라
     # 부동소수점 NaN 리터럴이 저장되어 집계 함수가 오염된다).
     records = subset.astype(object).where(pd.notnull(subset), None).to_dict("records")
 
-    engine = engine or get_engine()
     total = 0
     for offset in range(0, len(records), BATCH_SIZE):
         batch = records[offset:offset + BATCH_SIZE]
-        statement = insert(WeatherASOS).values(batch)
+        statement = insert(table).values(batch)
         statement = statement.on_conflict_do_update(
-            index_elements=["timestamp", "station_name"],
+            index_elements=[table.c.timestamp, table.c[station_key]],
             set_={
-                column: func.coalesce(getattr(statement.excluded, column), getattr(WeatherASOS, column))
+                column: func.coalesce(statement.excluded[column], table.c[column])
                 for column in _VALUE_COLUMNS
             },
         )
         with engine.begin() as connection:
             connection.execute(statement)
         total += len(batch)
-        logger.info(f"[DB] weather_asos upsert 진행: {total}/{len(records)}행")
+        logger.info(f"[DB] {table.name} upsert 진행: {total}/{len(records)}행")
 
-    logger.info(f"[DB] weather_asos upsert 완료: {total}행")
+    logger.info(f"[DB] {table.name} upsert 완료: {total}행")
     return total
 
 

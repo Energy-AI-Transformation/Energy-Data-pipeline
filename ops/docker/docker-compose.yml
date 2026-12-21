@@ -3,11 +3,11 @@ name: docker
 
 services:
   # ==============================
-  # Prefect PostgreSQL (PV 전용)
+  # Prefect PostgreSQL (에너지 데이터 수집)
   # ==============================
   pv-prefect-postgres:
     image: postgres:14
-    container_name: pv-prefect-postgres
+    container_name: energy-prefect-postgres
     environment:
       - POSTGRES_USER=prefect
       - POSTGRES_PASSWORD=prefect
@@ -80,17 +80,18 @@ services:
       - pv-network
 
   # ==============================
-  # Prefect Server (PV 전용)
+  # Prefect Server (에너지 데이터 수집)
   # ==============================
   pv-prefect-server:
     image: prefecthq/prefect:2-python3.10
-    container_name: pv-prefect-server
+    # Compose 서비스 이름은 기존 배포의 내부 API DNS 별칭이다.
+    container_name: energy-prefect-server
     ports:
       # localhost 전용 — UI 는 이 호스트에서만 본다 (무인증이라 망 노출 금지)
       - "127.0.0.1:4400:4200"
     environment:
       - PREFECT_SERVER_API_HOST=0.0.0.0
-      - PREFECT_API_DATABASE_CONNECTION_URL=postgresql+asyncpg://prefect:prefect@pv-prefect-postgres:5432/prefect
+      - PREFECT_API_DATABASE_CONNECTION_URL=postgresql+asyncpg://prefect:prefect@energy-prefect-postgres:5432/prefect
     command: >
       bash -c "
         apt-get update &&
@@ -112,8 +113,8 @@ services:
   pv-deployer:
     # GitHub Actions(.github/workflows/docker-publish.yml)가 빌드해 GHCR 에 올린 이미지.
     # 서버는 `docker compose pull && docker compose up -d` 만 한다.
-    image: ghcr.io/energy-ai-transformation/energy-data-pipeline:latest
-    container_name: pv-deployer
+    image: &collector_image ${PREFECT_COLLECTOR_IMAGE:-ghcr.io/energy-ai-transformation/energy-data-pipeline:latest}
+    container_name: energy-deployer
     # 서버(코드 없음)는 compose 옆 .env, 저장소 체크아웃은 루트 .env 를 쓴다.
     env_file:
       - path: .env
@@ -121,13 +122,15 @@ services:
       - path: ../../.env
         required: false
     environment:
-      - PREFECT_API_URL=http://pv-prefect-server:4200/api
-      - TZ=Asia/Seoul
+      PIPELINE_IMAGE: *collector_image
+      ENERGY_DB1: "${PREFECT_COLLECTOR_ENERGY_DB1:-0}"
+      TIMESERIES_DB_URL: "${PREFECT_COLLECTOR_TIMESERIES_DB_URL:-}"
+      DB1_PGPASS_FILE: "${PREFECT_COLLECTOR_DB1_PGPASS_FILE:-}"
+      PREFECT_API_URL: http://energy-prefect-server:4200/api
+      TZ: Asia/Seoul
     working_dir: /app
     depends_on:
       pv-prefect-server:
-        condition: service_healthy
-      pv-db:
         condition: service_healthy
     networks:
       - pv-network
@@ -141,16 +144,10 @@ services:
   # 실제 flow 돌리는 Docker Worker
   pv-worker:
     image: prefecthq/prefect:2-python3.10
-    container_name: pv-pipeline-worker
-    # 서버(코드 없음)는 compose 옆 .env, 저장소 체크아웃은 루트 .env 를 쓴다.
-    env_file:
-      - path: .env
-        required: false
-      - path: ../../.env
-        required: false
+    container_name: energy-pipeline-worker
     environment:
-      - PREFECT_API_URL=http://pv-prefect-server:4200/api
-      - PREFECT_WORK_POOL=pv-pool
+      - PREFECT_API_URL=http://energy-prefect-server:4200/api
+      - PREFECT_WORK_POOL=energy-pool
       - TZ=Asia/Seoul
     privileged: true
     volumes:
@@ -162,12 +159,10 @@ services:
         pip install 'prefect-docker<0.5.0,>=0.3.0' &&
         pip install 'aiohttp' &&
         echo 'Starting Prefect docker worker...' &&
-        prefect worker start --type docker --pool pv-pool
+        prefect worker start --type docker --pool energy-pool --name energy-pipeline-worker
       "
     depends_on:
       pv-prefect-server:
-        condition: service_healthy
-      pv-db:
         condition: service_healthy
     networks:
       - pv-network

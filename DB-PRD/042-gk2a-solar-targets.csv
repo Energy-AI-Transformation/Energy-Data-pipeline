@@ -1,0 +1,86 @@
+unit_id,site_id,unit_name,operator,quality,is_aggregate,site_name,lat,lon,coord_quality,ix_wgs84_candidate,iy_wgs84_candidate,candidate_status,coordinate_review,coordinate_review_note
+1,1,신인천 태양광 소내,nambu,valid,f,신인천 태양광,37.5359,126.6085,site_approx,477,476,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+2,2,이천D 태양광 1호기,nambu,valid,f,이천D 태양광,37.33354,127.4804,exact,514,486,provisional_nc_403,official_disclosure,발전사 공식 공시 15147894 좌표 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+3,3,남제주 태양광 소내,nambu,valid,f,남제주 태양광,33.2371,126.3417,site_approx,466,709,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+4,4,부산신항 태양광 1호기,nambu,valid,f,부산신항 태양광,35.08466,128.8265,exact,577,606,provisional_nc_403,official_disclosure,발전사 공식 공시 15147894 좌표
+5,5,부산 태양광 복합자재창고,nambu,valid,f,부산 태양광,35.0866322,129.0016819,site_approx,585,606,provisional_nc_403,verify_footprint,021의 부산 감천동 지번 교정 5기 반영 확인. 실제 패널 위치 확인
+6,5,부산 태양광 수처리장,nambu,valid,f,부산 태양광,35.0866322,129.0016819,site_approx,585,606,provisional_nc_403,verify_footprint,021의 부산 감천동 지번 교정 5기 반영 확인. 실제 패널 위치 확인
+7,5,부산 태양광 1400kWp,nambu,valid,f,부산 태양광,35.0866322,129.0016819,site_approx,585,606,provisional_nc_403,verify_footprint,021의 부산 감천동 지번 교정 5기 반영 확인. 실제 패널 위치 확인
+8,1,신인천 태양광 전망대,nambu,invalid,f,신인천 태양광,37.5359,126.6085,site_approx,477,476,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+9,1,신인천 태양광 해수구취수구,nambu,valid,f,신인천 태양광,37.5359,126.6085,site_approx,477,476,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+10,1,신인천 태양광 주차장,nambu,valid,f,신인천 태양광,37.5359,126.6085,site_approx,477,476,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+11,6,부산역 선상주차장 태양광 1호기,nambu,valid,f,부산역 선상주차장 태양광,35.11583,129.0429,exact,587,604,provisional_nc_403,official_disclosure,발전사 공식 공시 15147894 좌표
+12,1,신인천 태양광 북측부지,nambu,valid,f,신인천 태양광,37.5359,126.6085,site_approx,477,476,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+13,1,신인천 태양광 1·2단계 주차장,nambu,valid,f,신인천 태양광,37.5359,126.6085,site_approx,477,476,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+14,5,부산 태양광 본부 1,nambu,valid,f,부산 태양광,35.0866322,129.0016819,site_approx,585,606,provisional_nc_403,verify_footprint,021의 부산 감천동 지번 교정 5기 반영 확인. 실제 패널 위치 확인
+15,5,부산 태양광 본부 2,nambu,valid,f,부산 태양광,35.0866322,129.0016819,site_approx,585,606,provisional_nc_403,verify_footprint,021의 부산 감천동 지번 교정 5기 반영 확인. 실제 패널 위치 확인
+16,7,삼척 태양광 소내 1,nambu,valid,f,삼척 태양광,37.175,129.34,estimated,595,492,provisional_nc_403,priority,삼척 1~3호기 호산리 근사에 다수결. 1587의 OSM 본부점은 1.245km 떨어지지만 현 WGS84 후보는 동일. 배치도로 재확인
+17,7,삼척 태양광 소내 2,nambu,valid,f,삼척 태양광,37.175,129.34,estimated,595,492,provisional_nc_403,priority,삼척 1~3호기 호산리 근사에 다수결. 1587의 OSM 본부점은 1.245km 떨어지지만 현 WGS84 후보는 동일. 배치도로 재확인
+18,7,삼척 태양광 소내 3,nambu,valid,f,삼척 태양광,37.175,129.34,estimated,595,492,provisional_nc_403,priority,삼척 1~3호기 호산리 근사에 다수결. 1587의 OSM 본부점은 1.245km 떨어지지만 현 WGS84 후보는 동일. 배치도로 재확인
+19,8,광양항세방 태양광 1호기,namdong,valid,f,광양항세방 태양광,34.9156,127.68,estimated,526,617,provisional_nc_403,priority,광양항 권역 근사. 세방 실제 설비 지번/패널 위치 확인
+20,9,영흥 태양광 #3_1,namdong,valid,f,영흥 태양광,37.2594,126.4281,site_approx,469,491,provisional_nc_403,priority,영흥 태양광은 자매설비 대표점과 약 0.58km 차이. 패널 구역 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+21,10,삼천포 태양광 #5_2,namdong,invalid,f,삼천포 태양광,34.9454,128.068,site_approx,543,615,provisional_nc_403,priority,삼천포 태양광은 자매설비 대표점과 약 1.79km 차이. 패널 구역 확인
+22,10,삼천포 태양광 3호기,namdong,valid,f,삼천포 태양광,34.9454,128.068,site_approx,543,615,provisional_nc_403,priority,삼천포 태양광은 자매설비 대표점과 약 1.79km 차이. 패널 구역 확인
+23,11,여수 태양광 1호기,namdong,invalid,f,여수 태양광,34.7604,127.6622,estimated,525,626,provisional_nc_403,priority,여수 태양광은 기존 하드코딩 좌표. 여수 화력 대표점과 구분하여 실설비 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+24,9,영흥 태양광 1호기,namdong,valid,f,영흥 태양광,37.2594,126.4281,site_approx,469,491,provisional_nc_403,priority,영흥 태양광은 자매설비 대표점과 약 0.58km 차이. 패널 구역 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+25,12,영동 태양광 1호기,namdong,invalid,f,영동 태양광,37.7447,128.9949,site_approx,579,462,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인. 동일 대표점의 다른 발전원/site 확인
+26,13,고흥만 수상 태양광 1호기,namdong,valid,f,고흥만 수상 태양광,34.6437,127.2575,estimated,507,632,provisional_nc_403,priority,학곡리 중심점. 고흥만 수상 패널의 실제 범위 확인
+27,10,삼천포 태양광 #5_1,namdong,invalid,f,삼천포 태양광,34.9454,128.068,site_approx,543,615,provisional_nc_403,priority,삼천포 태양광은 자매설비 대표점과 약 1.79km 차이. 패널 구역 확인
+28,10,삼천포 태양광 4호기,namdong,invalid,f,삼천포 태양광,34.9454,128.068,site_approx,543,615,provisional_nc_403,priority,삼천포 태양광은 자매설비 대표점과 약 1.79km 차이. 패널 구역 확인
+29,9,영흥 태양광 #3_2,namdong,valid,f,영흥 태양광,37.2594,126.4281,site_approx,469,491,provisional_nc_403,priority,영흥 태양광은 자매설비 대표점과 약 0.58km 차이. 패널 구역 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+30,14,탑선 태양광 1호기,namdong,invalid,f,탑선 태양광,35.2733,126.7297,site_approx,483,598,provisional_nc_403,priority,장성 탑선 사업장 위치 근거. 실제 태양광 설치 부지 미확정
+31,10,삼천포 태양광 1호기,namdong,valid,f,삼천포 태양광,34.9454,128.068,site_approx,543,615,provisional_nc_403,priority,삼천포 태양광은 자매설비 대표점과 약 1.79km 차이. 패널 구역 확인
+32,9,영흥 태양광 #3_3,namdong,valid,f,영흥 태양광,37.2594,126.4281,site_approx,469,491,provisional_nc_403,priority,영흥 태양광은 자매설비 대표점과 약 0.58km 차이. 패널 구역 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+33,15,두산엔진MG 태양광 1호기,namdong,valid,f,두산엔진MG 태양광,35.2119,128.6336,site_approx,568,600,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인
+34,9,영흥 태양광 #5,namdong,valid,f,영흥 태양광,37.2594,126.4281,site_approx,469,491,provisional_nc_403,priority,영흥 태양광은 자매설비 대표점과 약 0.58km 차이. 패널 구역 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+35,14,탑선 태양광 3호기,namdong,invalid,f,탑선 태양광,35.2733,126.7297,site_approx,483,598,provisional_nc_403,priority,장성 탑선 사업장 위치 근거. 실제 태양광 설치 부지 미확정
+36,10,삼천포 태양광 2호기,namdong,valid,f,삼천포 태양광,34.9454,128.068,site_approx,543,615,provisional_nc_403,priority,삼천포 태양광은 자매설비 대표점과 약 1.79km 차이. 패널 구역 확인
+37,10,삼천포 태양광 #6,namdong,invalid,f,삼천포 태양광,34.9454,128.068,site_approx,543,615,provisional_nc_403,priority,삼천포 태양광은 자매설비 대표점과 약 1.79km 차이. 패널 구역 확인
+38,16,경상대 태양광 1호기,namdong,valid,f,경상대 태양광,35.1582,128.1002,estimated,544,603,provisional_nc_403,priority,진주시 경상대 권역 근사. 설치 건물 확인
+39,17,구미 태양광 1호기,namdong,valid,f,구미 태양광,36.1195,128.3446,estimated,554,551,provisional_nc_403,priority,기존 하드코딩 구미 좌표. 설비 주소/패널 위치 확인
+40,9,영흥 태양광 2호기,namdong,valid,f,영흥 태양광,37.2594,126.4281,site_approx,469,491,provisional_nc_403,priority,영흥 태양광은 자매설비 대표점과 약 0.58km 차이. 패널 구역 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+41,18,예천 태양광 1호기,namdong,valid,f,예천 태양광,36.6469,128.4375,estimated,557,522,provisional_nc_403,priority,예천군 범위 근사. 실제 설치 위치 확인
+140,36,영암 태양광 통합,nongeochon,valid,t,영암 태양광,34.7458,126.4694,estimated,472,627,provisional_nc_403,priority,삼호읍 중심점. 영암 1·2차 실제 지번 확인. 140은 통합 계열
+141,36,영암 태양광 1차,nongeochon,valid,f,영암 태양광,34.7458,126.4694,estimated,472,627,provisional_nc_403,priority,삼호읍 중심점. 영암 1·2차 실제 지번 확인. 140은 통합 계열
+142,36,영암 태양광 2차,nongeochon,valid,f,영암 태양광,34.7458,126.4694,estimated,472,627,provisional_nc_403,priority,삼호읍 중심점. 영암 1·2차 실제 지번 확인. 140은 통합 계열
+143,37,율치 태양광 1호기,nongeochon,valid,f,율치 태양광,34.7056231,126.6497656,site_approx,480,629,provisional_nc_403,verify_footprint,021의 영암군 허가 시설점 반영. 율치 실제 설비 위치 확인
+560,38,당진 태양광 자재창고,dongseo,valid,f,당진 태양광,37.05075,126.5103,site_approx,473,502,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인
+561,38,당진 태양광 본관,dongseo,valid,f,당진 태양광,37.05075,126.5103,site_approx,473,502,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인
+562,38,당진 태양광 수상,dongseo,valid,f,당진 태양광,37.05075,126.5103,site_approx,473,502,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인
+563,39,울산 태양광 #1,dongseo,valid,f,울산 태양광,35.47765,129.3808,site_approx,601,584,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인
+564,40,동해 태양광 1호기,dongseo,invalid,f,동해 태양광,37.48313,129.1453,site_approx,586,476,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인
+1587,7,삼척 태양광 소내 4,nambu,,f,삼척 태양광,37.175,129.34,estimated,595,492,provisional_nc_403,priority,삼척 1~3호기 호산리 근사에 다수결. 1587의 OSM 본부점은 1.245km 떨어지지만 현 WGS84 후보는 동일. 배치도로 재확인
+1593,42,영월 태양광 본부,nambu,,f,영월 태양광,37.1630656,128.4908961,site_approx,558,494,provisional_nc_403,priority,영월 본부점에 1594 철도부지(정양리 585) 추정 좌표도 동일하게 연결. 별도 지번 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+1594,42,영월 태양광 철도부지,nambu,,f,영월 태양광,37.1630656,128.4908961,site_approx,558,494,provisional_nc_403,priority,영월 본부점에 1594 철도부지(정양리 585) 추정 좌표도 동일하게 연결. 별도 지번 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+1595,43,위미2리 태양광 1호기,nambu,,f,위미2리 태양광,33.2849493,126.653701,estimated,481,707,provisional_nc_403,priority,위미리 대표점 추정. 제2태양광의 지번 확인
+1596,44,인천수산정수장 태양광 1호기,nambu,,f,인천수산정수장 태양광,37.43625,126.72915,site_approx,482,481,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인
+1597,45,하동공설운동장 태양광 1호기,nambu,,f,하동공설운동장 태양광,35.06386297,127.7775407,site_approx,530,609,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인
+1598,46,하동변전소 태양광 1호기,nambu,,f,하동변전소 태양광,35.076709,127.77762,site_approx,530,608,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인
+1599,47,하동보건소 태양광 1호기,nambu,,f,하동보건소 태양광,35.0718439,127.7450182,site_approx,529,608,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+1606,48,하동 태양광 1호기,nambu,,f,하동 태양광,34.9509809,127.8216341,site_approx,532,615,provisional_nc_403,priority,하동 본부점 다수결. 1611 별도 허가 지번. 소내 패널 위치 확인
+1607,48,하동 태양광 2호기,nambu,,f,하동 태양광,34.9509809,127.8216341,site_approx,532,615,provisional_nc_403,priority,하동 본부점 다수결. 1611 별도 허가 지번. 소내 패널 위치 확인
+1608,48,하동 태양광 3호기,nambu,,f,하동 태양광,34.9509809,127.8216341,site_approx,532,615,provisional_nc_403,priority,하동 본부점 다수결. 1611 별도 허가 지번. 소내 패널 위치 확인
+1609,49,하동 대송리 태양광 4호기,nambu,,f,하동 대송리 태양광,34.9601925,127.83917375,site_approx,533,614,provisional_nc_403,priority,하동 대송리 4·5호기 허가 좌표의 평균. 두 지번과 격자 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+1610,49,하동 대송리 태양광 5호기,nambu,,f,하동 대송리 태양광,34.9601925,127.83917375,site_approx,533,614,provisional_nc_403,priority,하동 대송리 4·5호기 허가 좌표의 평균. 두 지번과 격자 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+1611,48,하동 태양광 6호기,nambu,,f,하동 태양광,34.9509809,127.8216341,site_approx,532,615,provisional_nc_403,priority,하동 본부점 다수결. 1611 별도 허가 지번. 소내 패널 위치 확인
+1612,50,하동정수장 태양광 1호기,nambu,,f,하동정수장 태양광,35.0792244,127.7430167,site_approx,529,608,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+1613,51,하동하수처리장 태양광 1호기,nambu,,f,하동하수처리장 태양광,35.059537,127.781124,estimated,530,609,provisional_nc_403,priority,시설 대표점과 사양 지번 불일치. 실제 하동하수처리장 패널 확인
+1616,52,행원 태양광 1호기,nambu,,f,행원 태양광,33.560712,126.8159084,site_approx,488,692,provisional_nc_403,verify_footprint,행원리 지번 반영 확인. 발전 계열 소수력 혼입 구간은 별도 품질 확인 대상
+1617,53,보령 태양광 에너지월드,jungbu,,f,보령 태양광,36.4017835,126.4913084,site_approx,472,537,provisional_nc_403,priority,보령 본부점 다수결. 에너지월드 및 순수드림센터는 별도 후보 점. 배치 확인
+1619,53,보령 태양광 수상,jungbu,,f,보령 태양광,36.4017835,126.4913084,site_approx,472,537,provisional_nc_403,priority,보령 본부점 다수결. 에너지월드 및 순수드림센터는 별도 후보 점. 배치 확인
+1622,53,보령 태양광 1호기,jungbu,,f,보령 태양광,36.4017835,126.4913084,site_approx,472,537,provisional_nc_403,priority,보령 본부점 다수결. 에너지월드 및 순수드림센터는 별도 후보 점. 배치 확인
+1623,53,보령 태양광 3호기,jungbu,,f,보령 태양광,36.4017835,126.4913084,site_approx,472,537,provisional_nc_403,priority,보령 본부점 다수결. 에너지월드 및 순수드림센터는 별도 후보 점. 배치 확인
+1624,53,보령 태양광 4호기,jungbu,,f,보령 태양광,36.4017835,126.4913084,site_approx,472,537,provisional_nc_403,priority,보령 본부점 다수결. 에너지월드 및 순수드림센터는 별도 후보 점. 배치 확인
+1625,53,보령 태양광 순수드림센터,jungbu,,f,보령 태양광,36.4017835,126.4913084,site_approx,472,537,provisional_nc_403,priority,보령 본부점 다수결. 에너지월드 및 순수드림센터는 별도 후보 점. 배치 확인
+1626,56,인천 아시아드 태양광 1호기,jungbu,,f,인천 아시아드 태양광,37.5477,126.6666,site_approx,479,475,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인
+1627,56,인천 아시아드 태양광 2호기,jungbu,,f,인천 아시아드 태양광,37.5477,126.6666,site_approx,479,475,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인
+1630,58,인천 태양광 1호기,jungbu,,f,인천 태양광,37.5112437,126.6089808,site_approx,477,477,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인. 동일 대표점의 다른 발전원/site 확인
+1631,58,인천 태양광 2호기,jungbu,,f,인천 태양광,37.5112437,126.6089808,site_approx,477,477,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인. 동일 대표점의 다른 발전원/site 확인
+1632,58,인천 태양광 3호기,jungbu,,f,인천 태양광,37.5112437,126.6089808,site_approx,477,477,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인. 동일 대표점의 다른 발전원/site 확인
+1633,59,제주 태양광 2호기,jungbu,,f,제주 태양광,33.5347652,126.5951006,site_approx,478,693,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인
+1634,59,제주 태양광 1호기,jungbu,invalid,f,제주 태양광,33.5347652,126.5951006,site_approx,478,693,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인
+1636,60,제주대 태양광 1호기,jungbu,,f,제주대 태양광,33.4596338,126.5603932,site_approx,476,697,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인
+1639,63,세종 태양광 1호기,jungbu,,f,세종 태양광,36.4686879,127.2477266,site_approx,505,533,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인. 동일 대표점의 다른 발전원/site 확인
+1640,64,성읍 태양광 1호기,jungbu,,f,성읍 태양광,33.4037379,126.7853617,estimated,487,700,provisional_nc_403,priority,성읍리 대표점 추정. 두 태양광 허가 지번 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+1641,64,성읍 태양광 2호기,jungbu,,f,성읍 태양광,33.4037379,126.7853617,estimated,487,700,provisional_nc_403,priority,성읍리 대표점 추정. 두 태양광 허가 지번 확인 또한 잠정 격자경계 100m 이내여서 좌표 정밀도에 민감
+1644,66,신보령 태양광 1호기,jungbu,,f,신보령 태양광,36.3853707,126.4886956,site_approx,472,538,provisional_nc_403,verify_footprint,부지 대표점으로 패널/설비 위치 확인

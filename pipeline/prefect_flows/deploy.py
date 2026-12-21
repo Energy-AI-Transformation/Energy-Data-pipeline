@@ -8,6 +8,7 @@ PV 파이프라인 Flow를 배포하고 스케줄을 등록합니다.
 import asyncio
 import os
 import time
+from urllib.parse import urlsplit
 
 from prefect.client.orchestration import get_client
 from prefect.deployments import Deployment
@@ -20,7 +21,8 @@ from prefect.utilities.importtools import import_object
 # 환경 설정
 # =======================================================================
 
-PREFECT_API_URL = os.getenv("PREFECT_API_URL", "http://pv-prefect-server:4200/api")
+IMAGE = os.getenv("PIPELINE_IMAGE") or "ghcr.io/energy-ai-transformation/energy-data-pipeline:latest"
+PREFECT_API_URL = os.getenv("PREFECT_API_URL", "http://energy-prefect-server:4200/api")
 DOCKER_NETWORK = os.getenv("PREFECT_DOCKER_NETWORK", "pv-pipeline-network")
 # 비밀번호가 들어 있으므로 기본값을 두지 않는다 — 등록 시점(get_job_variables)에 검사
 PV_DATABASE_URL = os.getenv("PV_DATABASE_URL", "")
@@ -56,19 +58,33 @@ os.environ.setdefault("PREFECT_API_URL", PREFECT_API_URL)
 
 def get_job_variables():
     """Docker work pool job variables를 반환합니다."""
-    missing = [k for k, v in (("PV_DATABASE_URL", PV_DATABASE_URL), ("DEMAND_DB_URL", DEMAND_DB_URL)) if not v]
+    db1 = os.getenv("ENERGY_DB1") == "1"
+    pv_url, demand_url = PV_DATABASE_URL, DEMAND_DB_URL
+    pgpass = os.getenv("DB1_PGPASS_FILE") if db1 else None
+    if db1:
+        pv_url = demand_url = os.getenv("TIMESERIES_DB_URL", "")
+        parsed = urlsplit(pv_url)
+        if (parsed.hostname, parsed.username, parsed.path) != ("timeseries-db", "timeseries_writer", "/energy_timeseries"):
+            raise RuntimeError("TIMESERIES_DB_URL must use timeseries_writer on timeseries-db/energy_timeseries")
+        if not parsed.password and not pgpass:
+            raise RuntimeError("DB1_PGPASS_FILE is required for passwordless URLs")
+        if pgpass and (not pgpass.startswith("/") or ":" in pgpass or parsed.password):
+            raise RuntimeError("DB1_PGPASS_FILE requires an absolute host path and a passwordless URL")
+    missing = [k for k, v in (("PV_DATABASE_URL", pv_url), ("DEMAND_DB_URL", demand_url)) if not v]
     if missing:
         raise RuntimeError(f".env 에 {', '.join(missing)} 가 없습니다 — 빈 DB URL 로 배포를 등록하지 않습니다")
     return {
-        "image": "ghcr.io/energy-ai-transformation/energy-data-pipeline:latest",
+        "image": IMAGE,
         "image_pull_policy": "Never",
         "auto_remove": True,
         "env": {
             "PREFECT_API_URL": PREFECT_API_URL,
+            **({"PGPASSFILE": "/run/secrets/db1.pgpass"} if pgpass else {}),
             "SERVICE_KEY": SERVICE_KEY,
-            "PV_DATABASE_URL": PV_DATABASE_URL,
-            "DB_URL": PV_DATABASE_URL,
-            "DEMAND_DB_URL": DEMAND_DB_URL,
+            "ENERGY_DB1": "1" if db1 else "0",
+            "PV_DATABASE_URL": pv_url,
+            "DB_URL": pv_url,
+            "DEMAND_DB_URL": demand_url,
             "SLACK_WEBHOOK_URL": SLACK_WEBHOOK_URL,
             "NAMDONG_WIND_KEY": NAMDONG_WIND_KEY,
             "NAMDONG_START_DATE": NAMDONG_START_DATE,
@@ -82,8 +98,9 @@ def get_job_variables():
             "SMP_LEGACY_DB_URL": SMP_LEGACY_DB_URL,
             "TZ": "Asia/Seoul",
         },
-        "networks": [DOCKER_NETWORK, "weather-pipeline_prefect-new"],
+        "networks": [DOCKER_NETWORK, "energy-db-next_default" if db1 else "weather-pipeline_prefect-new"],
         "volumes": [
+            *([f"{pgpass}:/run/secrets/db1.pgpass:ro"] if pgpass else []),
             "/mnt/nvme/Energy-Data-pipeline/data:/app/data",
             "/mnt/iscsi-renewable/jeju_data:/mnt/iscsi-renewable/jeju_data",
         ],
@@ -110,13 +127,13 @@ async def wait_for_api(timeout: int = 120) -> None:
             await asyncio.sleep(5)
 
 
-async def ensure_work_pool(pool_name: str = "pv-pool") -> None:
+async def ensure_work_pool(pool_name: str = "energy-pool") -> None:
     """Docker 타입 work pool을 생성하거나 template을 업데이트합니다."""
     from prefect_docker.worker import DockerWorker
 
     # 표준 Docker worker template + 기본값 설정
     base_job_template = DockerWorker.get_default_base_job_template()
-    base_job_template["variables"]["properties"]["image"]["default"] = "ghcr.io/energy-ai-transformation/energy-data-pipeline:latest"
+    base_job_template["variables"]["properties"]["image"]["default"] = IMAGE
     base_job_template["variables"]["properties"]["image_pull_policy"]["default"] = "Never"
 
     async with get_client() as client:
@@ -280,7 +297,16 @@ DEPLOYMENTS = [
         "cron": "*/5 * * * *",
         "label": "5분마다 (KPX 실시간 발전원별 발전량 → demand DB gen_mix_5min)",
         "tags": ["genmix", "realtime", "solar"],
-        "description": "KPX 실시간 전력수급현황 페이지의 발전원별 5분 자료 수집. 태양광이 전력시장·PPA·BTM 으로 나뉜다. 당일치만 제공되므로 5분 주기 필수",
+        "description": "KPX 실시간 전력수급현황 페이지의 전국 발전원별 5분 자료를 비동기로 수집하여 DB에 직접 적재",
+    },
+    {
+        "flow": "pipeline.prefect_flows.genmix_flow.historical_gen_mix_flow",
+        "name": "historical-gen-mix-reconciliation",
+        "cron": "15 2 * * *",
+        "label": "매일 02:15 (KPX 최근 3일 발전원별 5분 결측 보완)",
+        "tags": ["genmix", "historical", "daily"],
+        "description": "공개 과거 발전원별 조회를 최대 6일씩 비동기 수집하여 DB에 직접 적재. 날짜 지정 시 과거 재수집",
+        "parameters": {"start_date": None, "end_date": None},
     },
     {
         "flow": "pipeline.prefect_flows.ewp_pv_flow.yearly_ewp_pv_flow",
@@ -330,7 +356,7 @@ async def register(spec: dict) -> None:
     deployment = await Deployment.build_from_flow(
         flow=flow,
         name=spec["name"],
-        work_pool_name="pv-pool",
+        work_pool_name="energy-pool",
         path="/app",
         entrypoint=_entrypoint(spec["flow"]),
         parameters=spec.get("parameters", {}),
@@ -354,7 +380,7 @@ async def create_all_deployments() -> None:
     print("=" * 60 + "\n")
 
     await wait_for_api()
-    await ensure_work_pool("pv-pool")
+    await ensure_work_pool("energy-pool")
 
     print("\n--- Flow 배포 ---\n")
     for spec in DEPLOYMENTS:

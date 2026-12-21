@@ -5,7 +5,7 @@ description: Use when a user asks about 기상청 동네예보(단기예보, 초
 
 # NAS 기상예보 조회·수집
 
-예보 조회는 `run_sql`로 `research.forecast()` 계열 함수를 직접 호출한다. NAS에 없는 월만 `collect_forecast`로 받는다. ASOS 관측값은 `research.weather_asos`를 `run_sql`로 바로 조회하며 이 스킬이 필요 없다. 이 스킬은 기상 예보 질문의 보조 안내일 뿐, 다른 데이터 질문을 막지 않는다.
+예보 조회는 `run_sql`로 `research.forecast()` 계열 함수를 직접 호출한다. NAS에 없는 월만 `collect_forecast`로 받는다. ASOS 관측값은 `mcp.weather_asos`를 `run_sql`로 바로 조회하며 이 스킬이 필요 없다. 이 스킬은 기상 예보 질문의 보조 안내일 뿐, 다른 데이터 질문을 막지 않는다.
 
 ## 조회
 

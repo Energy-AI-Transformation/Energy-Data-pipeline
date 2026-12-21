@@ -50,7 +50,7 @@ esac
 printf '%s' "$postgres_password" > "$staging_dir/postgres_readonly_password"
 encoded_password=$(printf '%s' "$postgres_password" | python3 -c \
   'import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=""), end="")')
-printf 'postgresql://demo_ro:%s@pgbouncer:5432/pv' "$encoded_password" \
+printf 'postgresql://demo_ro:%s@pgbouncer:5432/energy_timeseries' "$encoded_password" \
   > "$staging_dir/energy_mcp_dsn"
 unset postgres_password encoded_password
 

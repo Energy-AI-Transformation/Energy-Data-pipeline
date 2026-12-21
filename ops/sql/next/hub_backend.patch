@@ -1,0 +1,196 @@
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -4,6 +4,7 @@
+ services:
+   # ── PostgreSQL 16 + PostGIS 3.4 ─────────────────────────
+   energy-hub-db:
++    profiles: ["legacy", "etl"]
+     image: postgis/postgis:16-3.4
+     container_name: energy-hub-db
+     restart: unless-stopped
+@@ -76,13 +77,10 @@
+   # ── Martin 벡터타일 서버 ───────────────────────────────
+   martin:
+     # martin 1.10.1 (digest 핀) — v0.8.0 은 tiger 스키마 bounds 계산에서 startup hang +
+-    # 스키마 제외 불가. 1.x 는 hang 없고 auto_publish.from_schemas 로 public 만 발행.
++    # 스키마 제외 불가. 1.x 는 hang 없고 auto_publish.from_schemas 로 hub_tiles 만 발행.
+     image: ghcr.io/maplibre/martin@sha256:808afb520272ebf37ea582b0191bd7a2d87c3cf89a552000883bfbdbced9688c
+     container_name: energy-hub-martin
+     restart: unless-stopped
+-    depends_on:
+-      energy-hub-db:
+-        condition: service_healthy
+     environment:
+       # 보안: 평문 비밀번호를 추적 파일에 두지 않고 untracked .env 로 주입 (martin 이 ${MARTIN_DATABASE_URL} 치환)
+       MARTIN_DATABASE_URL: ${MARTIN_DATABASE_URL:?MARTIN_DATABASE_URL must be set in .env}
+@@ -91,6 +89,7 @@
+     command: ["--config", "/config/martin.yaml"]
+     networks:
+       - energy-hub-net
++      - db-next
+ 
+   # ── FastAPI 백엔드 ──────────────────────────────────────
+   backend:
+@@ -104,15 +103,20 @@
+         condition: service_healthy
+     environment:
+       DATABASE_URL: ${DATABASE_URL}
+-      REDIS_URL: redis://redis:6379/0
++      REDIS_URL: redis://redis:6379/3
+       WEATHER_NAS_PATH: /nas-weather-data
+     ports:
+       - "127.0.0.1:8000:8000"   # 외부는 nginx(8088) 경유만
+     volumes:
++      - ./map.py:/app/app/api/v1/map.py:ro
++      - ./weather.py:/app/app/api/v1/weather.py:ro
++      - ./router.py:/app/app/api/v1/router.py:ro
++      - ./generation.py:/app/app/api/v1/generation.py:ro
+       # 기상청 단기예보 NAS (read-only) — 데이터센터 /api/v1/data/weather/*
+       - ${WEATHER_NAS_HOST_PATH:-/mnt/nvme/weather-data-download-center/nas-weather-data}:/nas-weather-data:ro
+     networks:
+       - energy-hub-net
++      - db-next
+ 
+   # ── Nginx 리버스 프록시 + 프론트 정적 파일 ─────────────
+   nginx:
+@@ -132,6 +136,9 @@
+       - energy-hub-net
+ 
+ networks:
++  db-next:
++    external: true
++    name: energy-db-next_default
+   energy-hub-net:
+     driver: bridge
+   # 기존 demand-postgres 네트워크 (FDW + 관측소 데이터 접근)
+--- a/martin/martin.yaml
++++ b/martin/martin.yaml
+@@ -2,12 +2,11 @@
+ listen_addresses: '0.0.0.0:3000'
+ 
+ postgres:
++  auto_bounds: skip
+   # 보안: DB 접속정보 env 분리 (평문 비밀번호 소스 미포함). docker-compose 가 ${MARTIN_DATABASE_URL} 주입.
+   connection_string: ${MARTIN_DATABASE_URL}
+ 
+-  # 보안 하드닝: public 스키마만 발행 → tiger.*(인덱스 없어 startup hang 유발),
+-  #   research.*(KEPCO 역추정 연구데이터) 를 디스커버리에서 제외.
+-  #   외부 노출은 nginx 에서 7개 레이어만 추가 allowlist (그 외 /tiles/* 404).
++  # DB2 전용 읽기 역할과 nginx 허용 레이어 7개만 게시.
+   auto_publish:
+     from_schemas:
+-      - public
++      - hub_tiles
+--- a/router.py
++++ b/router.py
+@@ -2,7 +2,7 @@
+ 
+ from fastapi import APIRouter
+ 
+-from app.api.v1 import data, demand, ev_charger, generation, landcover, map, search, site, stats, twin, weather
++from app.api.v1 import data, demand, ev_charger, generation, landcover, map, search, site, stats, weather
+ 
+ v1_router = APIRouter()
+ 
+@@ -15,5 +15,4 @@
+ v1_router.include_router(generation.router, tags=["generation"])
+ v1_router.include_router(search.router, tags=["search"])
+ v1_router.include_router(ev_charger.router, tags=["ev_charger"])
+-v1_router.include_router(twin.router, tags=["twin"])
+ v1_router.include_router(data.router, tags=["data"])
+--- a/generation.py
++++ b/generation.py
+@@ -131,14 +131,17 @@
+                 if short_name.endswith(suffix) and len(short_name) > len(suffix):
+                     short_name = short_name[: -len(suffix)]
+                     break
+-            like_pattern = f"%{short_name}%"
++            like_pattern = f"%{short_name.replace(' ', '')}%"
+         else:
+-            like_pattern = f"%{plant_name}%"
++            # The DB1 site name is shared by all units. Normalize old map labels.
++            site = plant_name.split(" (", 1)[0].replace("Hangyoung", "한경 풍력")
++            site = site.removesuffix(" 발전소").removesuffix(" 1").removesuffix(" 2")
++            like_pattern = f"%{site.replace(' ', '')}%"
+ 
+         inner = f"""
+             SELECT timestamp AS ts, SUM(gen_kwh) AS generation
+             FROM v_generation_hourly
+-            WHERE {flt} AND plant_name LIKE :pattern
++            WHERE {flt} AND replace(plant_name, ' ', '') LIKE :pattern
+               AND timestamp >= :since {until_clause}
+             GROUP BY timestamp
+         """
+@@ -198,40 +201,17 @@
+     try:
+         await db.execute(text("SET LOCAL statement_timeout = '5000'"))
+ 
+-        # nambu (신규 코어 plants/v_generation_hourly)
+-        r = await db.execute(text(
+-            "SELECT COUNT(*) AS cnt FROM plants WHERE operator = 'nambu' AND fuel_type = 'solar'"
+-        ))
+-        result["nambu_plant_count"] = r.fetchone().cnt
+-
+-        r = await db.execute(text("""
+-            SELECT SUM(gen_kwh) / 1000.0 AS total_mw, MAX(timestamp) AS latest_ts
+-            FROM v_generation_hourly
+-            WHERE operator = 'nambu'
+-              AND timestamp = (SELECT MAX(timestamp) FROM v_generation_hourly WHERE operator = 'nambu')
++        rows = await db.execute(text("""
++            SELECT p.operator,p.cnt,s.latest_ts,s.total_mw
++            FROM (SELECT operator, COUNT(*) AS cnt FROM plants
++                  WHERE fuel_type = 'solar' GROUP BY operator) p
++            LEFT JOIN solar_latest s USING (operator)
+         """))
+-        row = r.fetchone()
+-        if row and row.total_mw is not None:
+-            result["nambu_latest_total_mw"] = round(float(row.total_mw), 2)
+-            result["nambu_latest_ts"] = str(row.latest_ts)
+-
+-        # namdong (태양광)
+-        r = await db.execute(text(
+-            "SELECT COUNT(*) AS cnt FROM plants WHERE operator = 'namdong' AND fuel_type = 'solar'"
+-        ))
+-        result["namdong_plant_count"] = r.fetchone().cnt
+-
+-        r = await db.execute(text("""
+-            SELECT SUM(gen_kwh) / 1000.0 AS total_mw, MAX(timestamp) AS latest_ts
+-            FROM v_generation_hourly
+-            WHERE operator = 'namdong' AND fuel_type = 'solar'
+-              AND timestamp = (SELECT MAX(timestamp) FROM v_generation_hourly
+-                               WHERE operator = 'namdong' AND fuel_type = 'solar')
+-        """))
+-        row = r.fetchone()
+-        if row and row.total_mw is not None:
+-            result["namdong_latest_total_mw"] = round(float(row.total_mw), 2)
+-            result["namdong_latest_ts"] = str(row.latest_ts)
++        for row in rows:
++            result[f"{row.operator}_plant_count"] = row.cnt
++            if row.total_mw is not None:
++                result[f"{row.operator}_latest_total_mw"] = round(float(row.total_mw), 2)
++                result[f"{row.operator}_latest_ts"] = str(row.latest_ts)
+     except Exception:
+         logger.warning("FDW generation summary query failed")
+         await db.rollback()
+--- a/map.py
++++ b/map.py
+@@ -184,7 +184,7 @@
+             'sig_cd', sig_cd,
+             'sig_kor_nm', sig_kor_nm,
+             'value', {col_expr},
+-            'unit', :unit
++            'unit', CAST(:unit AS text)
+         )) AS data
+         FROM mv_sigungu_summary
+     """)
+--- a/weather.py
++++ b/weather.py
+@@ -40,7 +40,7 @@
+             hd.wind_speed,
+             hd.wind_direction
+         FROM weather_station ws
+-        LEFT JOIN heat_demand hd ON hd.branch = ws.name
++        LEFT JOIN heat_latest hd ON hd.branch = ws.name
+         ORDER BY ws.name, hd.timestamp DESC
+     """)
+ 

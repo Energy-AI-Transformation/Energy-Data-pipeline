@@ -1,0 +1,57 @@
+name: energy-db-next
+
+x-postgres: &postgres
+  command: ["postgres", "-c", "timezone=Asia/Seoul"]
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d $$POSTGRES_DB"]
+    interval: 3s
+    timeout: 3s
+    retries: 30
+
+services:
+  timeseries-db:
+    <<: *postgres
+    container_name: timeseries-db
+    image: postgres:16
+    environment:
+      POSTGRES_DB: energy_timeseries
+      POSTGRES_PASSWORD_FILE: /run/secrets/db1
+    secrets: [db1]
+    ports: ["127.0.0.1:5438:5432"]
+    volumes:
+      - /mnt/iscsi/postgres/timeseries-db:/var/lib/postgresql/data
+      - ../../data/oil:/oil-data:ro
+      - /mnt/nvme/weather-data/nas-weather:/nas-weather:ro
+
+  gis-db:
+    <<: *postgres
+    container_name: gis-db
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: energy_gis
+      POSTGRES_PASSWORD_FILE: /run/secrets/db2
+    secrets: [db2]
+    # 이미지 기본 초기화의 tiger, topology 대신 postgis만 SQL에서 설치한다.
+    tmpfs: [/docker-entrypoint-initdb.d]
+    volumes:
+      - /mnt/iscsi/postgres/gis-db:/var/lib/postgresql/data
+
+  document-db:
+    <<: *postgres
+    container_name: document-db
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: energy_document
+      POSTGRES_PASSWORD_FILE: /run/secrets/db3
+    secrets: [db3]
+    ports: ["127.0.0.1:5439:5432"]
+    volumes:
+      - /mnt/iscsi/postgres/document-db:/var/lib/postgresql/data
+
+secrets:
+  db1:
+    environment: DB1_POSTGRES_PASSWORD
+  db2:
+    environment: DB2_POSTGRES_PASSWORD
+  db3:
+    environment: DB3_POSTGRES_PASSWORD

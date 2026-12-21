@@ -33,7 +33,7 @@ import requests
 from sqlalchemy import create_engine, text
 
 from pipeline.fetch_data.common.db_utils import resolve_db_url
-from pipeline.fetch_data.common.generation_core import upsert_generation
+from pipeline.fetch_data.common.generation_core import upsert_generation, use_db1
 from pipeline.fetch_data.common.logger import get_logger
 from pipeline.fetch_data.common.utils import decode_bytes
 
@@ -141,7 +141,11 @@ def run(db_url: Optional[str] = None) -> int:
 
     url = resolve_db_url(db_url)
     n = upsert_generation(df, operator=OPERATOR, fuel_type=FUEL, db_url=url)
-    _update_master(raw, create_engine(url))
+    if use_db1():
+        # DB1 좌표는 발전소 대표점, 용량은 기간별 이력이라 수집기가 덮어쓰지 않는다 (DB-PRD/02 4-2, 4-5).
+        logger.warning("[ewp] DB1: 좌표·설비용량은 갱신하지 않음. 원천이 바뀌었으면 catalog 를 직접 고칠 것")
+    else:
+        _update_master(raw, create_engine(url))
     return n
 
 

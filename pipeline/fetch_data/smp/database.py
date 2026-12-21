@@ -31,6 +31,7 @@ from sqlalchemy.orm import declarative_base
 
 from pipeline.fetch_data.common.db_base import get_engine, get_session
 from pipeline.fetch_data.common.logger import get_logger
+from pipeline.fetch_data.smp._common import use_db1
 
 logger = get_logger(__name__)
 
@@ -136,6 +137,8 @@ class SMPRealtimeJeju(Base):
 
 def init_db() -> None:
     """SMP 테이블(3개)을 생성합니다. 기존 테이블에는 영향이 없습니다."""
+    if use_db1():
+        raise RuntimeError("DB1 테이블은 ops/sql/next/timeseries.sql 로만 만듭니다.")
     engine = get_engine()
     Base.metadata.create_all(engine)
     logger.info("SMP 테이블 생성 완료: smp_hourly, smp_weighted_avg, smp_realtime_jeju")

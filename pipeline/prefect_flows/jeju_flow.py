@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import date
 from typing import Optional
 
@@ -19,6 +20,15 @@ from pipeline.fetch_data.jeju.jeju_realtime_collect import run_once as _realtime
 from pipeline.fetch_data.jeju.jeju_sukub_collect import run as sukub_run
 from pipeline.fetch_data.jeju.jeju_gen_collect import run as gen_run
 from pipeline.fetch_data.jeju.jeju_demand_collect import run as demand_run
+from pipeline.fetch_data.jeju.load_jeju_demand_db import load_hourly
+
+
+@task(name="제주 시간별 CSV → DB1 적재", retries=2, retry_delay_seconds=60)
+def load_hourly_to_db1(table: str, paths: list[str]) -> int:
+    """옛 DB 에는 이 두 테이블이 없어 ENERGY_DB1=1 일 때만 부른다."""
+    n = load_hourly(table, paths)
+    get_run_logger().info(f"[{table}] {n}행 upsert")
+    return n
 
 
 # ─── 실시간 수급 (5분마다) ───────────────────────────────────────────────────
@@ -77,7 +87,9 @@ def collect_jeju_gen():
 @flow(name="jeju-gen-monthly-collection", log_prints=True)
 def jeju_gen_monthly_flow():
     """매월 1일 연료원별 전력거래량 연간 파일 수집."""
-    collect_jeju_gen()
+    paths = collect_jeju_gen()
+    if os.getenv("ENERGY_DB1") == "1":
+        load_hourly_to_db1("jeju_generation_mix_1h", paths)
 
 
 # ─── 시간별 전력수요 (분기마다) ────────────────────────────────────────────────
@@ -94,7 +106,9 @@ def collect_jeju_demand(from_sukub: bool = False):
 @flow(name="jeju-demand-quarterly-collection", log_prints=True)
 def jeju_demand_flow(from_sukub: bool = False):
     """분기마다 시간별 제주 전력수요 수집 (data.go.kr 15065239)."""
-    collect_jeju_demand(from_sukub=from_sukub)
+    paths = collect_jeju_demand(from_sukub=from_sukub)
+    if os.getenv("ENERGY_DB1") == "1":
+        load_hourly_to_db1("jeju_demand_1h", paths)
 
 
 # ─── 제주 수급 5분 → demand-postgres 동기화 (10분, energy_hub FDW 소비용) ──────

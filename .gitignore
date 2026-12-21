@@ -56,6 +56,10 @@ Untitled
 # 📊 Data files
 ############################
 *.csv
+# DB catalog inputs and reviewed coordinate references.
+!DB-PRD/021-site-coordinates.csv
+!DB-PRD/042-gk2a-grid-candidates.csv
+!DB-PRD/042-gk2a-solar-targets.csv
 
 ############################
 # 🗃 Large Data Directories

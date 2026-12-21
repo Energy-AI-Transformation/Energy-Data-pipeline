@@ -1,0 +1,5 @@
+ARG BASE=ghcr.io/energy-ai-transformation/energy-data-pipeline:latest
+FROM ${BASE}
+WORKDIR /app
+COPY pipeline/fetch_data/ pipeline/fetch_data/
+COPY pipeline/prefect_flows/ pipeline/prefect_flows/

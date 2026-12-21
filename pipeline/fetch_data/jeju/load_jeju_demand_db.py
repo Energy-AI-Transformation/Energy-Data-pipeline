@@ -6,6 +6,9 @@ CSV→수동 ETL 없이 실시간으로 유지한다. (jeju_realtime_collect가 
 
 - 전체 백필:   run()                 # 모든 월 CSV
 - 10분 동기화: run(months_back=2)    # 전월 지연·보정도 재반영(멱등 UPSERT)
+
+ENERGY_DB1=1 이면 DB1(energy_timeseries) 의 timeseries.jeju_supply_demand_5min 에 쓴다.
+시간별 수요·연료원별 거래량 CSV 도 load_hourly 로 DB1 에 쓴다(옛 DB 에서는 energy_hub ETL 몫이었다).
 """
 import os
 from pathlib import Path
@@ -35,8 +38,8 @@ CREATE TABLE IF NOT EXISTS jeju_supply_demand (
 COMMENT ON TABLE jeju_supply_demand IS '제주 계통수급 5분 (KPX). energy_hub가 FDW로 소비';
 """
 
-UPSERT = text("""
-    INSERT INTO jeju_supply_demand (ts, supply_mw, demand_mw, renewable_total_mw, solar_mw, wind_mw)
+_UPSERT_SQL = """
+    INSERT INTO {table} (ts, supply_mw, demand_mw, renewable_total_mw, solar_mw, wind_mw)
     VALUES (:ts, :supply_mw, :demand_mw, :renewable_total_mw, :solar_mw, :wind_mw)
     ON CONFLICT (ts) DO UPDATE SET
         supply_mw = EXCLUDED.supply_mw,
@@ -44,7 +47,21 @@ UPSERT = text("""
         renewable_total_mw = EXCLUDED.renewable_total_mw,
         solar_mw = EXCLUDED.solar_mw,
         wind_mw = EXCLUDED.wind_mw
-""")
+"""
+
+# DB1 시간별 테이블: 값 컬럼과 upsert
+_HOURLY = {
+    "jeju_demand_1h": ("demand_mw", """
+        INSERT INTO timeseries.jeju_demand_1h (ts, demand_mw, source)
+        VALUES (:timestamp, :demand_mw, :source)
+        ON CONFLICT (ts) DO UPDATE SET demand_mw = EXCLUDED.demand_mw, source = EXCLUDED.source
+    """),
+    "jeju_generation_mix_1h": ("gen_mwh", """
+        INSERT INTO timeseries.jeju_generation_mix_1h (ts, fuel_type, gen_mwh)
+        VALUES (:timestamp, :fuel_type, :gen_mwh)
+        ON CONFLICT (ts, fuel_type) DO UPDATE SET gen_mwh = EXCLUDED.gen_mwh
+    """),
+}
 
 
 def _read_sukub(months_back=None) -> pd.DataFrame:
@@ -65,12 +82,37 @@ def run(db_url: str | None = None, months_back: int | None = None) -> int:
     engine = create_engine(url)
     df = _read_sukub(months_back)
     records = df.to_dict("records")
+    db1 = os.getenv("ENERGY_DB1") == "1"
+    table = "timeseries.jeju_supply_demand_5min" if db1 else "jeju_supply_demand"
+    upsert = text(_UPSERT_SQL.format(table=table))
     with engine.begin() as conn:
-        conn.execute(text(DDL))
+        if not db1:
+            conn.execute(text(DDL))
         for i in range(0, len(records), 5000):
-            conn.execute(UPSERT, records[i:i + 5000])
-    logger.info(f"jeju_supply_demand upsert 완료: {len(records)}행 (months_back={months_back})")
+            conn.execute(upsert, records[i:i + 5000])
+    logger.info(f"{table} upsert 완료: {len(records)}행 (months_back={months_back})")
     return len(records)
+
+
+def load_hourly(table: str, paths: list[str], db_url: str | None = None) -> int:
+    """수집기가 저장한 시간별 CSV 를 DB1 에 upsert. 값이 빈 행은 기존 값을 지우지 않게 건너뛴다."""
+    if not paths:
+        return 0
+    value, sql = _HOURLY[table]
+    statement = text(sql)
+    engine = create_engine(db_url or os.environ["DEMAND_DB_URL"])
+    total = 0
+    with engine.begin() as conn:
+        for path in paths:
+            df = pd.read_csv(path, encoding="utf-8-sig")
+            df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+            df = df.dropna(subset=["timestamp", value])
+            records = df.astype(object).where(df.notna(), None).to_dict("records")
+            for i in range(0, len(records), 5000):
+                conn.execute(statement, records[i:i + 5000])
+            total += len(records)
+    logger.info(f"timeseries.{table} upsert 완료: {total}행")
+    return total
 
 
 if __name__ == "__main__":

@@ -1,0 +1,9 @@
+[Unit]
+Description=Forward S3 requests to the isolated SeaweedFS socket
+Requires=energy-seaweedfs.service
+After=energy-seaweedfs.service
+
+[Service]
+ExecStart=/lib/systemd/systemd-socket-proxyd %t/energy-seaweedfs/s3.sock
+NoNewPrivileges=yes
+LimitCORE=0

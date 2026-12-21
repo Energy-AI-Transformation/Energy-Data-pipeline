@@ -84,7 +84,7 @@ def _write_loader_secrets(secret_dir: Path) -> dict[str, str]:
         "librechat_mongo_password": "a1b2c3d4",
         "energy_mcp_mongo_password": "d4c3b2a1",
         "postgres_readonly_password": "dummy db password ",
-        "energy_mcp_dsn": "postgresql://demo_ro:dummy%20db%20password%20@pgbouncer:5432/pv",
+        "energy_mcp_dsn": "postgresql://demo_ro:dummy%20db%20password%20@pgbouncer:5432/energy_timeseries",
     }
     secret_dir.mkdir(mode=0o700)
     for name, value in values.items():
@@ -125,6 +125,20 @@ def _render_compose(path: Path, env: dict[str, str]):
     )
     assert result.returncode == 0, result.stderr
     return yaml.safe_load(result.stdout)
+
+
+def test_mcp_reads_db1_through_session_pool_only():
+    pool = CONFIG["services"]["pgbouncer"]
+    env = pool["environment"]
+    assert env["DB_HOST"] == "timeseries-db"
+    assert env["DB_NAME"] == "energy_timeseries"
+    assert env["DB_USER"] == "demo_ro"
+    assert env["POOL_MODE"] == "session"
+    assert "dbnext" in pool["networks"] and not pool.get("ports")
+    assert CONFIG["networks"]["dbnext"]["name"] == "energy-db-next_default"
+    mcp = CONFIG["services"]["energy-mcp"]
+    assert "dbnext" not in mcp["networks"]
+    assert mcp["environment"]["ENERGY_MCP_DSN"].endswith("@pgbouncer:5432/energy_timeseries")
 
 
 def test_production_mcp_has_no_approval_workflow_wiring():
@@ -293,7 +307,7 @@ def test_provisioner_atomically_creates_owner_only_complete_set(tmp_path):
     assert (secret_dir / "openai_api_key").read_text() == openai_key
     assert (secret_dir / "postgres_readonly_password").read_text() == postgres_password
     assert (secret_dir / "energy_mcp_dsn").read_text().endswith(
-        "dummy%20postgres%20@pgbouncer:5432/pv"
+        "dummy%20postgres%20@pgbouncer:5432/energy_timeseries"
     )
     assert not list(tmp_path.glob(".complete.tmp.*"))
 

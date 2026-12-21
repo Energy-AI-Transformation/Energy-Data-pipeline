@@ -1,0 +1,18 @@
+[Unit]
+Description=AI Hub 514 industrial thermal images to NAS
+StartLimitIntervalSec=86400
+StartLimitBurst=5
+
+[Service]
+WorkingDirectory=/mnt/nvme/Energy-Data-pipeline
+ExecStart=/mnt/nvme/Energy-Data-pipeline/.venv/bin/python -B -u ops/scripts/download_aihub.py --dataset 514
+Restart=on-failure
+RestartSec=600
+RestartPreventExitStatus=77
+PrivateUsers=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/mnt/nvme/weather-data/nas-weather/pv-images/aihub_514
+LimitCORE=0
+UMask=0077

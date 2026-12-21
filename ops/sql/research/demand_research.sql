@@ -168,7 +168,7 @@ SELECT
 FROM gen_mix_5min g;
 
 COMMENT ON VIEW research.gen_mix_5min IS
-    'KPX 실시간 발전원별 발전량 5분(계통기준 전국, MW). 태양광이 solar_market(전력시장 계량)/solar_ppa/solar_btm(둘 다 KPX 추정치) 세 갈래다.';
+    'KPX 전국 5분 발전원별 발전량(MW). 2022년부터 공개 과거 조회와 실시간 수집분을 제공한다. solar_ppa/solar_btm은 KPX 추정치이며 미공개·미분리 항목은 NULL이다.';
 COMMENT ON COLUMN research.gen_mix_5min."timestamp" IS
     'KPX 페이지의 5분 라벨 그대로(KST naive). demand_5min 과 같은 규약이다.';
 COMMENT ON COLUMN research.gen_mix_5min.solar_btm IS

@@ -63,3 +63,35 @@ def test_direct_weather_normalization_does_not_impute_missing_measurements():
 
     assert pd.isna(result.loc[1, "temperature"])
     assert pd.isna(result.loc[1, "humidity"])
+
+
+def test_asos_expired_authorization_stops_at_first_station(monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+    from pipeline.prefect_flows.prefect_pipeline import _retry_weather
+
+    monkeypatch.setenv("SERVICE_KEY", "test-secret")
+    session = MagicMock()
+    session.get.return_value.__aenter__.return_value.status = 401
+    context = AsyncMock()
+    context.__aenter__.return_value = session
+    monkeypatch.setattr(asos_collect.aiohttp, "ClientSession", lambda: context)
+    with pytest.raises(PermissionError, match="ASOS HTTP 401") as error:
+        asyncio.run(asos_collect.select_data_async(["90", "108"], "20261219", "20261219"))
+    assert session.get.call_count == 1
+    assert "test-secret" not in str(error.value)
+    state = MagicMock()
+    state.result.return_value = error.value
+    assert not _retry_weather(None, None, state)
+    state.result.return_value = TimeoutError()
+    assert _retry_weather(None, None, state)
+
+
+def test_asos_recovery_window():
+    from datetime import datetime
+    from pipeline.prefect_flows.prefect_pipeline import _weather_range
+
+    end = datetime(2026, 12, 19)
+    assert _weather_range(end, datetime(2026, 12, 12, 23)) == ("20261213", "20261219")
+    assert _weather_range(end, datetime(2026, 9, 30)) == ("20261001", "20261031")
+    assert _weather_range(end, end) == ("20261219", "20261219")
+    assert _weather_range(end, None) == ("20261219", "20261219")
