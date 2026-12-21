@@ -21,7 +21,8 @@ FIRST = datetime(2018, 1, 1)
 HOUR = timedelta(hours=1)
 KST = ZoneInfo("Asia/Seoul")
 BATCH = 24
-MAX_HOURS = 400
+MAX_HOURS = 10000
+DEFAULT_HOURS = 2000
 MISSING = {-99.0, -99.9, -999.0, -999.9, -9999.0}
 
 
@@ -131,7 +132,7 @@ def store(conn, hours, results):
 
 
 @flow(name="AWS nationwide hourly collection", log_prints=True)
-async def aws_hourly_collection(max_hours: int = MAX_HOURS):
+async def aws_hourly_collection(max_hours: int = DEFAULT_HOURS):
     if not 1 <= max_hours <= MAX_HOURS:
         raise ValueError(f"max_hours must be 1..{MAX_HOURS}")
     key = Path(SECRET).read_text().strip()
@@ -142,7 +143,7 @@ async def aws_hourly_collection(max_hours: int = MAX_HOURS):
             if cur.fetchone() != ("energy_timeseries", "timeseries_writer"):
                 raise RuntimeError("invalid AWS destination")
         start, used = await asyncio.to_thread(progress, conn)
-        limit = min(max_hours, max(0, 10000 - used), max(0, (end - start) // HOUR + 1))
+        limit = min(max_hours, max(0, MAX_HOURS - used), max(0, (end - start) // HOUR + 1))
         if not limit:
             return 0
         total = 0
