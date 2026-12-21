@@ -54,7 +54,7 @@ Compose 서비스 이름은 `pv-worker`, `pv-deployer`처럼 옛 이름을 씁�
 방법은 세 가지입니다.
 
 - **LibreChat** — 한국어로 질문하면 AI가 SQL을 작성하고 공용 읽기전용 role `demo_ro`로 실행합니다. 사용한 SQL과 CSV 링크도 제공하며, 접속과 사용법은 [GitBook 안내](docs/gitbook/README.md)에 있습니다.
-- **Jupyter 노트북** — [DB 조회 예제](DB-PRD/notebooks/01_db_query_examples.ipynb)에 DB1~3 접속과 기본 조회가 있습니다. DB가 있는 서버에서 실행합니다.
+- **Jupyter 노트북** — [DB 조회 예제](DB-PRD/notebooks/01_db_query_examples.ipynb)에 로컬 Mac/PC의 SSH 터널 연결, DB1~3 기본 조회, SeaweedFS 이미지 미리보기 및 CSV 저장 예제가 있습니다. 서버에서 실행하려면 노트북의 `LOCAL`을 `False`로 바꿉니다.
 - **SQL** — 서버에서 `psql`로 접속합니다.
 
 ```bash
