@@ -145,6 +145,7 @@ CATALOG_PAGES = {
     "forecast-collect.md",
     "demand.md",
     "heat-demand.md",
+    "heat-production.md",
     "oil.md",
     "gis.md",
     "weather-index.md",
@@ -191,6 +192,7 @@ def test_summary_nests_catalog_pages_under_five_categories() -> None:
         (4, "catalog/generation.md"), (4, "catalog/smp.md"), (4, "catalog/demand.md"),
         (2, "catalog/heat-index.md"),
         (4, "catalog/heat-demand.md"),
+        (4, "catalog/heat-production.md"),
         (2, "catalog/etc-index.md"),
         (4, "catalog/oil.md"),
     ]

@@ -15,3 +15,5 @@ data/
 docs/*
 !docs/gitbook/
 *.pdf
+
+# SAFETYDATA_API_KEY is loaded from the protected runtime secret file.

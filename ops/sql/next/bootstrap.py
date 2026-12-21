@@ -64,6 +64,7 @@ def main():
             ddl.append((HERE / "oil.sql").read_text())
             ddl.append((HERE / "weather_aws_1h.sql").read_text())
             ddl.append((HERE / "solar_irradiance_1h.sql").read_text())
+            ddl.append((HERE / "kdh_production_1h.sql").read_text())
         sql(db, "BEGIN;\n" + "\n".join(ddl) + "\nCOMMIT;")
         print(f"energy_{db} 초기화 완료")
 
