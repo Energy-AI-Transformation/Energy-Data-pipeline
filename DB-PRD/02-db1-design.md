@@ -238,6 +238,13 @@ DB1 안을 **스키마(폴더) 3개**로 나눈다.
 
 지금 `demand.heat_demand_location` 과 `hub.weather_station` 이 **같은 19개 지사**를 따로 들고 있다. 하나로 합친다. 이름에서 "weather" 를 뺀다.
 
+### 4-9. KDH 생산시설
+
+`catalog.kdh_branch`는 KDH 원천 지사 코드를 PK로 보관한다. `catalog.kdh_facility`는 `facility_id`를 PK로, `branch_code`를 `catalog.kdh_branch` FK로 정의한다. 원천 지사·열공급시설·열원시설 코드 조합에 UNIQUE를 적용한다. 시설 이름은 중복될 수 있다.
+
+`timeseries.kdh_production_1h`는 `facility_id`를 FK로 삼고 PK `(facility_id,item_code,performance_date,performance_hour)`로 관리한다. 실적일은 date, 원천 시간은 smallint(1~24), 생산량은 numeric이며 원천 수정 시각과 정렬값을 저장한다. 열수요는 기존 `catalog.heat_supply_branch` FK를 유지한다. 지사 또는 실제 발전소의 열공급 관계가 확인되면 별도 매핑을 검토한다.
+
+원천 단위와 시간창 확인 전 원천 실적일·시간을 사용한다. 연구용 조회는 `research.kdh_production_1h` 뷰에서 제공한다. NAS 업로드 경로는 `/mnt/nvme/weather-data/nas-weather/kdh/incoming/`이다. 2026-12-21 스키마 적용 시점에는 생산실적이 아직 적재되지 않았다. KDH 수집기는 `pipeline/fetch_data/heat/` 및 독립 Prefect `daily-kdh-production` 배포에 연결한다. 2026-12-21 인증키를 등록하고 최초 11,429행(19개 지사, 277개 시설)을 적재했다. 매일 13시 정기 실행을 활성화했다. 원본 스냅샷은 `kdh/production/` 아래 NAS에 보존한다.
 
 ---
 
@@ -257,6 +264,7 @@ DB1 안을 **스키마(폴더) 3개**로 나눈다.
 | weather_asos_1h | weather_asos (pv) | 관측소, 1시간 | ℃, %, MJ/m² | X (평균) |
 | weather_aws_1h | 기상청 전국 AWS API | 관측소, 1시간 | ℃, m/s, mm 등 | 자료별 집계 규칙 |
 | solar_irradiance_1h | 기상청 GK2A AI-DSR | 태양광 발전소, 1시간 | MJ/m² | 시간창 확인 후 동일 발전소의 연속 시간만 합산 |
+| kdh_production_1h | 행정안전부 KDH 시간대별생산실적 API | 열원시설·생산항목, 1시간 | 원천 단위 확인 중 | 시간창·단위·시설 중복 검증 후 집계 |
 | weather_aws_1d | pf.aws_obs_daily (hub) | 관측소, 1일 | ℃ 등 | X |
 | demand_5min | demand_5min (demand) | 전국, 5분 순간값 | MW (출력) | **X** |
 | generation_mix_5min | gen_mix_5min (demand) | 전국, 5분 순간값 | MW | **X** |
@@ -307,6 +315,7 @@ GK2A 정시 일사량은 UTC 원본 기준시각(`source_at`)과 KST 정시(`ts`
 | weather_aws_1h | (station_id, ts) |
 | solar_irradiance_1h | (site_id, ts) |
 | catalog.solar_point_day | (site_id, source_day) |
+| kdh_production_1h | (facility_id, item_code, performance_date, performance_hour) |
 | weather_aws_1d | (station_id, day) |
 | demand_5min, generation_mix_5min | (ts) |
 | jeju_supply_demand_5min | (ts) |
@@ -346,6 +355,7 @@ GK2A 정시 일사량은 UTC 원본 기준시각(`source_at`)과 KST 정시(`ts`
 | research.weather_asos_1h | 기상 + 관측소 이름·일사센서 유무 |
 | research.solar_irradiance_1h | 발전소별 위성 일사량과 평균 W/m² |
 | research.unit_solar_irradiance_1h | 호기별 위성 일사량 조회 |
+| research.kdh_production_1h | KDH 시설별·항목별 원천 생산실적 |
 | research.demand_5min, generation_mix_5min, jeju_supply_demand_5min … | 값 테이블 그대로 |
 | research.demand_weather_1h | 5-3 의 대체 뷰 |
 | research.smp_1h, smp_jeju_realtime_15min, smp_weighted_avg | 그대로 |

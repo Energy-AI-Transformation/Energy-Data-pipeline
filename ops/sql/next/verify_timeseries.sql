@@ -2,11 +2,11 @@ BEGIN;
 SET LOCAL plpgsql.check_asserts=on;
 DO $$
 BEGIN
-    ASSERT (SELECT count(*)=14 FROM pg_tables WHERE schemaname='timeseries' AND tablename <> 'ev_charger_status');
-    ASSERT (SELECT count(*)=10 FROM pg_tables WHERE schemaname='catalog');
+    ASSERT (SELECT count(*)=15 FROM pg_tables WHERE schemaname='timeseries' AND tablename <> 'ev_charger_status');
+    ASSERT (SELECT count(*)=12 FROM pg_tables WHERE schemaname='catalog');
     ASSERT NOT EXISTS (SELECT FROM pg_class WHERE relnamespace IN ('catalog'::regnamespace,
         'timeseries'::regnamespace,'research'::regnamespace) AND relkind IN ('r','v') AND obj_description(oid) IS NULL);
-    ASSERT (SELECT count(*)=27 FROM pg_views WHERE schemaname='research');
+    ASSERT (SELECT count(*)=28 FROM pg_views WHERE schemaname='research');
     ASSERT NOT has_column_privilege('timeseries_writer','catalog.unit','unit_id','UPDATE');
     ASSERT NOT has_column_privilege('timeseries_writer','catalog.site','site_id','UPDATE');
     ASSERT NOT has_table_privilege('research_ro','catalog.unit','SELECT');
@@ -32,6 +32,26 @@ BEGIN
             VALUES(-2,'2026-01-01 09:00','2026-01-01 00:00+00',1.5,'point');
         RAISE EXCEPTION '미등록 발전소 허용';
     EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+    INSERT INTO catalog.kdh_branch VALUES ('test','검증 지사');
+    INSERT INTO catalog.kdh_facility(facility_id,branch_code,supply_code,supply_name,source_facility_code,facility_name)
+        OVERRIDING SYSTEM VALUE VALUES (-1,'test','001','검증 열공급','0001','검증 열원');
+    INSERT INTO timeseries.kdh_production_1h VALUES
+        (-1,'001','1900-01-01',24,-1.5,'1900/01/01 23:00:00.000','1900/01/01 23:00:00.000',1);
+    BEGIN
+        INSERT INTO catalog.kdh_facility(facility_id,branch_code,supply_code,supply_name,source_facility_code,facility_name)
+            OVERRIDING SYSTEM VALUE VALUES (-2,'missing','001','검증 열공급','0001','검증 열원');
+        RAISE EXCEPTION '미등록 KDH 지사 허용';
+    EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+    BEGIN
+        INSERT INTO timeseries.kdh_production_1h VALUES
+            (-2,'001','1900-01-01',24,1,'test','test',1);
+        RAISE EXCEPTION '미등록 KDH 시설 허용';
+    EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+    BEGIN
+        INSERT INTO timeseries.kdh_production_1h VALUES
+            (-1,'001','1900-01-01',0,1,'test','test',1);
+        RAISE EXCEPTION '잘못된 KDH 시간 허용';
+    EXCEPTION WHEN check_violation THEN NULL; END;
     INSERT INTO catalog.unit_collector_key VALUES ('test','old','1',-1), ('test','new','1',-1);
     BEGIN
         INSERT INTO timeseries.generation_1h VALUES (-2,'2025-01-01',1,'api');
@@ -86,4 +106,4 @@ BEGIN
     PERFORM 1 FROM research.forecast_elements('단기예보') LIMIT 1;
 END $$;
 ROLLBACK;
-SELECT 'catalog 10 / core timeseries 14 / research '||count(*) FROM pg_views WHERE schemaname='research';
+SELECT 'catalog 12 / core timeseries 15 / research '||count(*) FROM pg_views WHERE schemaname='research';

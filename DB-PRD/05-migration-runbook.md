@@ -4,7 +4,7 @@
 
 | DB | 컨테이너 | 기본 테이블 | 현재 접속 범위 |
 |---|---|---|---|
-| [energy_timeseries](../ops/sql/next/timeseries.sql) | timeseries-db | catalog 10개, 기본 시계열 14개와 충전 상태 1개 | 127.0.0.1 포트 5438 |
+| [energy_timeseries](../ops/sql/next/timeseries.sql) | timeseries-db | catalog 12개, 기본 시계열 15개와 충전 상태 1개 | 127.0.0.1 포트 5438 |
 | [energy_gis](../ops/sql/next/gis.sql) | gis-db | map 5개, power_grid 3개, facility 5개, restricted 2개 | 전용 Docker 네트워크 내부 |
 | [energy_document](../ops/sql/next/document.sql) | document-db | source 4개, document 3개, image 4개 | 127.0.0.1 포트 5439 |
 
@@ -34,7 +34,7 @@ docker compose -p energy-db-next --env-file ~/energy-pipeline/db-next/.env -f op
 
 - DB1은 `catalog.site`에 운영사와 발전원을 둔다. 원천 이름은 호기에 보존하고 `research.unit`에서 표시 이름을 계산한다. 용량 기간은 양끝 포함이며 시작 미상은 `-infinity`, 현재는 종료일 NULL이다. 품질은 `daterange`로 표현한다. hourly와 all의 무효 구간은 시간별 조회에서, daily의 무효 구간은 일·월 집계에서 제외한다.
 - 시계열 테이블은 KST 구간 시작과 5분, 15분, 1시간 경계를 검사한다. 외부 예보 함수는 기존 UTC 반환 규약을 유지한다. 제주 시간 수요는 수집기의 `demand_mw`를 따르고, 열수요는 원천 단위 확인 전까지 합산하지 않는다.
-- DB1의 연구용 뷰 27개 중 공간 뷰 4개는 [from_gis](../ops/sql/next/from_gis.sql)를 통해 좌표 또는 WKT를 읽는다. DB2는 [from_timeseries](../ops/sql/next/from_timeseries.sql)에서 발전소와 호기만 읽는다. FDW 계정에는 restricted 권한이 없다. DB2 대조 계정은 설비 번호와 발전소 번호에 더해 DB3 대조에 필요한 시군구 코드만 읽는다.
+- DB1의 연구용 뷰 28개 중 공간 뷰 4개는 [from_gis](../ops/sql/next/from_gis.sql)를 통해 좌표 또는 WKT를 읽는다. DB2는 [from_timeseries](../ops/sql/next/from_timeseries.sql)에서 발전소와 호기만 읽는다. FDW 계정에는 restricted 권한이 없다. DB2 대조 계정은 설비 번호와 발전소 번호에 더해 DB3 대조에 필요한 시군구 코드만 읽는다.
 - DB3에는 FDW가 없다. `document.usage`와 `image.usage`는 규칙을 계산하는 뷰다. 실제 학습 코드는 학습 가능 여부와 함께 연구 한정, 사진 제외 조건도 확인해야 한다. 읽기 계정은 원본 테이블도 조회할 수 있다. pgvector 확장은 설치했고 임베딩 테이블은 모델 결정 후 생성한다.
 
 ## 초기 설계와 실측 차이
@@ -88,7 +88,7 @@ uv run --script ops/sql/next/load_aihub_71348.py
 
 ## Prefect 운영 전환 (2026-12-21)
 
-기존 20개 배포의 ID, 실행 인자, Cron 및 시간대를 보존했다. 수요·발전원 구성·제주 수급과 발전량·SMP·ASOS가 DB1을 사용한다. 제주 실시간 원본과 유가 등 CSV 수집 경로는 유지한다. 제주 시간별 수요와 발전원 거래량은 CSV 저장 후 DB1에도 적재한다. 수요·기상 결합은 DB1의 `research.demand_weather_1h` 뷰를 쓴다. AWS 일별 자료는 이관된 과거 자료다. [전국 AWS 시간자료](022-weather-nationwide.md)는 별도 배포에서 직접 수집한다. [GK2A 지점 일사량](042-gk2a-solar-raster.md)은 Prefect `gk2a-solar-hourly` 배포에서 매시 45분에 태양광 42곳을 대상으로 수집한다.
+기존 20개 배포의 ID, 실행 인자, Cron 및 시간대를 보존했다. 수요·발전원 구성·제주 수급과 발전량·SMP·ASOS가 DB1을 사용한다. 제주 실시간 원본과 유가 등 CSV 수집 경로는 유지한다. 제주 시간별 수요와 발전원 거래량은 CSV 저장 후 DB1에도 적재한다. 수요·기상 결합은 DB1의 `research.demand_weather_1h` 뷰를 쓴다. AWS 일별 자료는 이관된 과거 자료다. [전국 AWS 시간자료](022-weather-nationwide.md)는 별도 배포에서 직접 수집한다. [GK2A 지점 일사량](042-gk2a-solar-raster.md)은 Prefect `gk2a-solar-hourly` 배포에서 매시 45분에 태양광 42곳을 대상으로 수집한다. [KDH 생산실적](../pipeline/fetch_data/heat/README.md)은 별도 `daily-kdh-production` 배포에서 매일 13시에 DB1에 적재하도록 구성했다. 2026-12-21 인증키 등록 및 정기 실행 활성화를 확인했다.
 
 - 기존 동기화 2개를 중지하고 예약 및 진행 중 실행이 없는지 확인했다. 전환 직전 12개 테이블을 다시 동기화했다. 00시 48분에 실패한 동기화의 누락분도 반영했다. 00시 55분 첫 운영 실행에서 DB1 발전원별 출력은 00시 50분까지, 기존 demand는 00시 45분까지였다.
 - 배포 호스트의 `~/energy-pipeline/.env`에서 아래 네 값을 관리한다. [Compose](../ops/docker/docker-compose.yml)가 배포 컨테이너에만 짧은 변수명으로 전달한다. 워커는 Prefect API와 Docker 소켓을 사용한다. 워커나 배포 등록기가 기존 pv-db 기동을 기다리지 않는다.
