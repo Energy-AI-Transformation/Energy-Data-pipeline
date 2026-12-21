@@ -125,3 +125,7 @@ Prefect `GK2A solar hourly collection/gk2a-solar-hourly`에서 2019-07-25 UTC부
 5. 일일 호출 및 다운로드 용량 한도를 고려한다. 기상청 일반회원 한도는 20,000회·5GB/일이다. 이미 운영 중인 AWS 수집과 동일 키의 용량을 공유한다. 정시 파일 크기가 3MB라면 다운로드만 약 1,600개/일 규모이므로 과거 대량 적재에 [대용량 API 신청](https://apihub.kma.go.kr/notice.do?seqNotice=23)을 검토한다.
 
 전체 격자 API의 실제 권한과 파일을 확인한 뒤 DB2 매핑 및 DB3 원본 카탈로그 스키마·저장 경로를 확정한다.
+
+## 최신 정시 수집
+
+`hourly-weather-live` 배포는 매시 15분 KST에 현재 및 직전 정시의 태양광 발전소 지점 값을 조회한다. 원본 응답은 NAS `satellite/gk2a/ai-dsr/live/YYYY/MM/YYYYMMDDHHMM.json`에 보존한다. DB1 시간값의 PK로 이미 적재한 지점을 확인한다. 일 단위 과거 수집 이력 `catalog.solar_point_day`는 완전한 UTC 날짜를 검증한 경우에만 갱신하므로 과거 백필은 계속 진행된다.

@@ -26,28 +26,34 @@ NAS = Path("/nas-weather")
 MAX_DAYS = 3
 
 
+def day_times(day):
+    return [datetime(day.year, day.month, day.day, h, tzinfo=timezone.utc) for h in range(24)]
+
+
 def parse_day(body, day, lat, lon):
+    return parse_points(body, day_times(day), lat, lon)
+
+
+def parse_points(body, times, lat, lon):
     lines = [[cell.strip() for cell in line.strip().strip("|").split("|")]
              for line in body.splitlines() if line.strip().startswith("|")]
-    times = [datetime(day.year, day.month, day.day, h, tzinfo=timezone.utc) for h in range(24)]
     stamps = [ts.strftime("%Y%m%d%H%M") for ts in times]
     if len(lines) != 2 or lines[0] != ["TMFC", "VAR", "LON", "LAT", *stamps]:
-        raise ValueError(f"unexpected GK2A header for {day}")
+        raise ValueError(f"unexpected GK2A header for {times[0]}")
     fields = lines[1]
-    if (len(fields) != 28 or fields[:2] != [stamps[0], "AI-DSR"]
+    if (len(fields) != 4 + len(times) or fields[:2] != [stamps[0], "AI-DSR"]
             or not math.isclose(float(fields[2]), lon, rel_tol=0, abs_tol=0.000051)
             or not math.isclose(float(fields[3]), lat, rel_tol=0, abs_tol=0.000051)):
-        raise ValueError(f"unexpected GK2A point response for {day}")
+        raise ValueError(f"unexpected GK2A point response for {times[0]}")
     values = [float(v) for v in fields[4:]]
     if any(not math.isfinite(v) or v < 0 for v in values if not math.isnan(v)):
-        raise ValueError(f"invalid GK2A irradiance for {day}")
+        raise ValueError(f"invalid GK2A irradiance for {times[0]}")
     return [(ts.astimezone(KST).replace(tzinfo=None), ts, None if math.isnan(v) else v)
             for ts, v in zip(times, values)]
 
 
-async def fetch(session, key, day, lat, lon):
-    stamp = day.strftime("%Y%m%d")
-    params = dict(tm1=stamp+"0000", tm2=stamp+"2300", int=60,
+async def fetch_points(session, key, times, lat, lon):
+    params = dict(tm1=times[0].strftime("%Y%m%d%H%M"), tm2=times[-1].strftime("%Y%m%d%H%M"), int=60,
                   lat=lat, lon=lon, authKey=key)
     for attempt in range(2):
         try:
@@ -56,14 +62,14 @@ async def fetch(session, key, day, lat, lon):
                     raise PermissionError(f"GK2A HTTP {response.status}: authorization or quota")
                 if response.status == 200:
                     body = await response.text()
-                    parse_day(body, day, lat, lon)
+                    parse_points(body, times, lat, lon)
                     return body
                 message = f"HTTP {response.status}"
         except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
             message = type(exc).__name__
         if attempt == 0:
             await asyncio.sleep(2)
-    raise RuntimeError(f"GK2A request failed: {day} ({lat}, {lon}): {message}")
+    raise RuntimeError(f"GK2A request failed: {times[0]} ({lat}, {lon}): {message}")
 
 
 def progress(conn):
@@ -86,12 +92,16 @@ def coordinate(lat, lon):
 
 async def collect_day(session, key, conn, day, sites):
     relative = Path(f"satellite/gk2a/ai-dsr/points/{day:%Y/%m/%Y%m%d}.json")
+    return await collect_points(session, key, conn, day_times(day), sites, relative, day)
+
+
+async def collect_points(session, key, conn, times, sites, relative, day=None):
     path = NAS / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = json.loads(path.read_text()) if path.exists() else {}
     missing = {coordinate(lat, lon): (lat, lon) for _, lat, lon in sites
                if coordinate(lat, lon) not in raw}
-    results = await asyncio.gather(*(fetch(session, key, day, *point) for point in missing.values()),
+    results = await asyncio.gather(*(fetch_points(session, key, times, *point) for point in missing.values()),
                                    return_exceptions=True)
     errors = []
     for point, result in zip(missing, results):
@@ -104,11 +114,11 @@ async def collect_day(session, key, conn, day, sites):
         temporary.write_text(json.dumps(raw, ensure_ascii=False))
         temporary.replace(path)
     if errors:
-        raise RuntimeError(f"{day}: {len(errors)} point requests failed; {len(raw)} cached: {errors[0]}")
+        raise RuntimeError(f"{times[0]}: {len(errors)} point requests failed; {len(raw)} cached: {errors[0]}")
     rows, manifests = [], []
     for site_id, lat, lon in sites:
         body = raw[coordinate(lat, lon)]
-        values = parse_day(body, day, lat, lon)
+        values = parse_points(body, times, lat, lon)
         manifests.append((site_id, day, lat, lon, str(relative), sha256(body.encode()).hexdigest(),
                           sum(v is None for _, _, v in values)))
         rows.extend((site_id, ts, source_at, value, "point") for ts, source_at, value in values)
@@ -118,12 +128,13 @@ async def collect_day(session, key, conn, day, sites):
             ON CONFLICT (site_id,ts) DO UPDATE SET ghi_mj_m2=excluded.ghi_mj_m2
             WHERE timeseries.solar_irradiance_1h.source_kind='point'""",
                        sorted(rows, key=lambda row: (row[1],row[0])), page_size=2000)
-        execute_values(cur, """INSERT INTO catalog.solar_point_day
+        if day is not None:
+            execute_values(cur, """INSERT INTO catalog.solar_point_day
             (site_id,source_day,lat,lon,raw_path,response_sha256,null_count) VALUES %s
             ON CONFLICT (site_id,source_day) DO UPDATE SET lat=excluded.lat,lon=excluded.lon,
             raw_path=excluded.raw_path,response_sha256=excluded.response_sha256,
             null_count=excluded.null_count,collected_at=now()""", manifests)
-    print(f"Committed {day} UTC: {len(sites)} solar sites, {len(rows)} hours, "
+    print(f"Committed {times[0]} UTC: {len(sites)} solar sites, {len(rows)} hours, "
           f"{sum(row[-1] for row in manifests)} missing values, {len(missing)} API requests")
     return len(rows)
 

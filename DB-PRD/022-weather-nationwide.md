@@ -77,7 +77,7 @@ CREATE INDEX ON timeseries.weather_aws_1h (ts, station_id);
 
 `catalog.aws_hourly_collection`은 `ts timestamp`를 PK로 갖고 `row_count int`, `collected_at timestamptz`를 기록한다. 관측값과 완료 기록을 한 트랜잭션으로 적재한다. 유효한 빈 시간은 0행으로 기록하고 실패한 배치 뒤로 건너뛰지 않는다. `research.weather_aws_1h`에는 관측소 현재·최근 기준정보가 포함된다. DB1 시각은 `timestamp without time zone`으로 KST의 연·월·일·정시를 표현하며 분과 초는 00으로 제한한다. 전체 시간순 조회는 `ORDER BY ts, station_id`를 사용한다.
 
-[스키마 변경](../ops/sql/next/weather_aws_1h.sql) 및 [Prefect 수집기](../pipeline/prefect_flows/aws_flow.py)를 적용했다. 등록된 배포 `aws-nationwide-hourly`는 매시 20분 실행하고 최신 정시가 될 때까지 한 실행에 최대 400시간을 처리한다. HTTP 연결 8개와 24시간 묶음을 이용한다. 각 묶음은 응답 시각과 지점코드를 확인한 후 시간순으로 커밋한다. 동시에 실행될 때는 DB의 advisory lock으로 쓰기를 직렬화한다. 일반회원 일일 20,000회 호출 한도와 기존 성남 기온 수집을 고려해 이 배포의 정시 조회 완료 건수는 하루 최대 10,000시간으로 제한했다. 인증·호출 제한 응답은 현재 배치를 중단하고 다음 일정에서 재개한다. 운영 대상 기간은 2018년부터 약 7.9만 시간이며, 현재 속도 기준 약 8~9일 규모의 백필이다. [API허브 이용 한도](https://apihub.kma.go.kr/apiInfo.do)와 [대용량 API 신청](https://apihub.kma.go.kr/notice.do?seqNotice=23)을 참고한다.
+[스키마 변경](../ops/sql/next/weather_aws_1h.sql) 및 [Prefect 수집기](../pipeline/prefect_flows/aws_flow.py)를 적용했다. 등록된 배포 `aws-nationwide-hourly`는 매시 20분 실행하고 최신 정시가 될 때까지 정기 실행당 최대 2,000시간을 처리한다. 수동 백필은 남은 일일 한도 안에서 최대 10,000시간을 요청할 수 있다. 최신 정시 조회에 24회를 배정하고 과거 자료는 가장 오래된 미완료 시각부터 요청한다. HTTP 연결 8개와 24시간 묶음을 이용한다. 각 묶음은 응답 시각과 지점코드를 확인한 후 시간순으로 커밋한다. 동시에 실행될 때는 DB의 advisory lock으로 쓰기를 직렬화한다. 일반회원 일일 20,000회 호출 한도와 기존 성남 기온 수집을 고려해 이 배포의 정시 조회 완료 건수는 하루 최대 10,000시간으로 제한했다. 인증·호출 제한 응답은 현재 배치를 중단하고 다음 일정에서 재개한다. 운영 대상 기간은 2018년부터 약 7.9만 시간이며, 현재 속도 기준 약 8~9일 규모의 백필이다. [API허브 이용 한도](https://apihub.kma.go.kr/apiInfo.do)와 [대용량 API 신청](https://apihub.kma.go.kr/notice.do?seqNotice=23)을 참고한다.
 
 AWS용 인증키는 호스트의 `~/energy-pipeline/db-next/kma-auth-key` 파일(0600)에 보관하고 AWS 컨테이너에만 읽기 전용으로 전달한다. `writer.pgpass`와 DB1 전용망을 이용한다. 이미지 `energy-data-pipeline:aws-2018-20261221`는 기존 수집 이미지에 새 흐름을 포함해 빌드했다. 다른 배포의 일정은 유지한다.
 
@@ -95,3 +95,7 @@ AWS용 인증키는 호스트의 `~/energy-pipeline/db-next/kma-auth-key` 파일
 2026-12-21 첫 Prefect 실행에서 1993-01-01 01:00~1993-01-17 16:00의 400시간, 52,980행을 DB1에 연속 적재했다. 시각 누락, FK 미등록 및 완료 로그와 행 수의 불일치는 각 0건이다. DB1의 정시 제약과 FK 검증, 파이프라인 테스트 294건을 통과했다.
 
 2018-01-01 00시부터 재개하도록 기존 Prefect 배포를 수정했다. 검증용 1993년 52,980행은 보존하고 새 백필은 2018년부터 진행한다. AWS 정시자료에는 일사량이 없으며 기존 DB1 ASOS 시간자료의 solar_radiation과 지점번호·관측시각으로 연결할 수 있다.
+
+## 최신 정시의 공동 수집
+
+`hourly-weather-live`는 매시 15분 KST에 현재 및 직전 정시의 전국 ASOS·AWS, 발전소별 GK2A를 비동기로 수집한다. ASOS는 [기상청 지상 정시조회](https://apihub.kma.go.kr/apiList.do?apiSeq=2)의 JSON 응답 TA·HM·SI를 사용하고 기존 일일 보완 수집을 유지한다. `catalog.asos_daily_collection`은 일일 보완의 완료 날짜를 기록한다. AWS 정시 완료표에서 가장 오래된 미완료 시간을 찾아 과거 백필을 이어가므로 최신 관측이 먼저 들어와도 중간 기간을 건너뛰지 않는다.

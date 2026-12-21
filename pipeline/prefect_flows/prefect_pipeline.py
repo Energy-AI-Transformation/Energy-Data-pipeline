@@ -45,7 +45,7 @@ def _weather_range(yesterday, latest):
 
 
 def _last_day():
-    query = ("SELECT max(ts) FROM timeseries.weather_asos_1h" if os.getenv("ENERGY_DB1") == "1"
+    query = ("SELECT coalesce((SELECT max(source_day)::timestamp FROM catalog.asos_daily_collection), (SELECT max(ts) FROM timeseries.weather_asos_1h))" if os.getenv("ENERGY_DB1") == "1"
              else "SELECT max(timestamp) FROM public.weather_asos")
     try:
         with get_engine().connect() as conn:
@@ -110,7 +110,13 @@ def load_weather_to_db(df: pd.DataFrame) -> int:
     반영되지 않는 것과) 호출부의 `db_rows_future.result(raise_on_failure=False)`가
     맡는다.
     """
-    return load_asos_df(df)
+    rows = load_asos_df(df)
+    if rows and os.getenv("ENERGY_DB1") == "1":
+        last_day = pd.to_datetime(df["date"]).max().date()
+        with get_engine().begin() as conn:
+            conn.execute(text("""INSERT INTO catalog.asos_daily_collection(source_day) VALUES (:day)
+                ON CONFLICT (source_day) DO UPDATE SET collected_at=now()"""), {"day": last_day})
+    return rows
 
 
 # ==============================

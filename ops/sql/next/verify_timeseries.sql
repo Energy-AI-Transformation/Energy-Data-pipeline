@@ -3,7 +3,7 @@ SET LOCAL plpgsql.check_asserts=on;
 DO $$
 BEGIN
     ASSERT (SELECT count(*)=15 FROM pg_tables WHERE schemaname='timeseries' AND tablename <> 'ev_charger_status');
-    ASSERT (SELECT count(*)=12 FROM pg_tables WHERE schemaname='catalog');
+    ASSERT (SELECT count(*)=13 FROM pg_tables WHERE schemaname='catalog');
     ASSERT NOT EXISTS (SELECT FROM pg_class WHERE relnamespace IN ('catalog'::regnamespace,
         'timeseries'::regnamespace,'research'::regnamespace) AND relkind IN ('r','v') AND obj_description(oid) IS NULL);
     ASSERT (SELECT count(*)=28 FROM pg_views WHERE schemaname='research');
@@ -106,4 +106,4 @@ BEGIN
     PERFORM 1 FROM research.forecast_elements('단기예보') LIMIT 1;
 END $$;
 ROLLBACK;
-SELECT 'catalog 12 / core timeseries 15 / research '||count(*) FROM pg_views WHERE schemaname='research';
+SELECT 'catalog 13 / core timeseries 15 / research '||count(*) FROM pg_views WHERE schemaname='research';

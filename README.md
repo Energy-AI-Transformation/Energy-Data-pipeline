@@ -125,7 +125,7 @@ SELECT max(ts) FROM research.weather_aws_1h;
 SELECT max(performance_date) FROM research.kdh_production_1h;
 ```
 
-AWS와 GK2A는 과거부터 순서대로 채우는 동안 최신 시각이 현재보다 뒤처집니다. 월 1회 수집하는 남동발전 자료는 최신값이 전월 말이면 정상입니다.
+ASOS·AWS·GK2A는 매시 15분 최신 두 정시의 관측값을 수집합니다. AWS와 GK2A의 과거 자료는 별도 배포에서 시간순으로 채웁니다. 과거 적재 진행은 `catalog.aws_hourly_collection`과 `catalog.solar_point_day`를 확인합니다. 월 1회 수집하는 남동발전 자료는 최신값이 전월 말이면 정상입니다.
 
 실패한 수집은 Prefect UI에서 해당 배포의 *Run*을 눌러 다시 실행합니다. 터미널에서는 `flow 이름/배포 이름`을 지정합니다.
 
@@ -136,7 +136,7 @@ docker exec energy-pipeline-worker \
 
 ## 수집 일정
 
-2026-12-21 기준 Prefect에 배포 25개가 등록돼 있습니다. 23개가 활성 상태이고 이전 DB 동기화용 2개는 중지 상태입니다. 시각은 모두 KST입니다.
+2026-12-21 기준 Prefect에 배포 26개가 등록돼 있습니다. 24개가 활성 상태이고 이전 DB 동기화용 2개는 중지 상태입니다. 시각은 모두 KST입니다.
 
 | 배포 | 주기 | 내용 |
 |---|---|---|
@@ -145,10 +145,11 @@ docker exec energy-pipeline-worker \
 | `unified-demand-collection` | 10분 | 전국 수요 |
 | `jeju-supply-demand-db-sync` | 10분 | 제주 수급 CSV를 DB1에 적재 |
 | `hourly-oil-price` | 매시 05분 | 브렌트, WTI |
-| `aws-nationwide-hourly` | 매시 20분 | 전국 AWS 시간자료 |
-| `gk2a-solar-hourly` | 매시 45분 | 태양광 발전소 42곳의 위성 일사량 |
+| `hourly-weather-live` | 매시 15분 | 전국 ASOS·AWS 및 태양광 발전소 GK2A 최신 정시 관측 |
+| `aws-nationwide-hourly` | 매시 20분 | 전국 AWS 과거 시간자료 (실행당 최대 2,000시간) |
+| `gk2a-solar-hourly` | 매시 45분 | 태양광 발전소 42곳의 과거 위성 일사량 |
 | `historical-gen-mix-reconciliation` | 매일 02:15 | 최근 3일 발전원별 출력 결측 보완 |
-| `daily-weather-collection` | 매일 09:00 | 기상청 ASOS |
+| `daily-weather-collection` | 매일 09:00 | 기상청 ASOS 일별 자료 보완 |
 | `daily-smp-collection` | 매일 09:00 | 전날 SMP |
 | `daily-nambu-pv-collection` | 매일 09:30 | 남부발전 태양광 |
 | `daily-komipo-collection` | 매일 10:30 | 중부발전 신재생 |
@@ -168,9 +169,10 @@ docker exec energy-pipeline-worker \
 
 수집기가 DB1에 직접 쓰고 있으므로 `db1-sync-*`는 다시 켜지 않습니다. `weekly-smp-legacy-sync`는 이름이 비슷하지만 별도의 백업 작업이며 활성 상태입니다.
 
-배포 정의는 네 곳에 나뉘어 있습니다.
+배포 정의는 다섯 곳에 나뉘어 있습니다.
 
 - 공통 수집: [`deploy.py`](pipeline/prefect_flows/deploy.py)의 `DEPLOYMENTS`
+- 최신 기상: [`weather_live_flow.py`](pipeline/prefect_flows/weather_live_flow.py)
 - AWS: [`aws_flow.py`](pipeline/prefect_flows/aws_flow.py)
 - GK2A: [`solar_irradiance_flow.py`](pipeline/prefect_flows/solar_irradiance_flow.py)
 - KDH: [`heat_flow.py`](pipeline/prefect_flows/heat_flow.py)
@@ -203,7 +205,7 @@ docker compose up --no-deps --pull never pv-deployer
 
 다음 실행부터 새 이미지를 씁니다. 이미 실행 중인 작업은 이전 이미지로 끝납니다. 되돌릴 때는 이전 태그를 넣고 4번을 다시 실행합니다.
 
-AWS, GK2A, KDH는 이 명령으로 갱신되지 않습니다. 각 flow 파일의 `deploy()`가 이미지와 인증 파일 경로를 인자로 받아 따로 등록합니다.
+최신 기상, AWS, GK2A, KDH는 각 배포를 별도로 갱신합니다. 각 flow 파일의 `deploy()`가 이미지와 인증 파일 경로를 인자로 받아 등록합니다.
 
 > 운영 중에는 변경하려는 서비스와 영향을 받는 배포를 확인하고 해당 서비스에 `--no-deps`를 지정합니다. 전체 Compose 재생성이나 종료는 DB와 Prefect 서버까지 영향을 줄 수 있으므로 서비스 복구 계획을 확인합니다. 동일 네트워크에 별도 스택의 컨테이너가 연결돼 있어 `--remove-orphans`의 대상도 확인합니다.
 
